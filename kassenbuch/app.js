@@ -21,7 +21,7 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-11-30b';
+} from './lib.js?v=2026-11-30c';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -723,11 +723,14 @@ async function pdfVerkleinern(file, fortschritt) {
 }
 
 /**
- * Foto eines Belegs als PDF (A4, Bild eingepasst, max. 2000 px, JPEG 82 %) – damit alle Belege einheitlich PDFs sind.
+ * Foto eines Belegs als PDF auf dem Beleg-Formular der FF Pichl (wie die Word-Vorlage „Eigenbeleg“):
+ * Kopf mit Logo, links Beleg/Betrag, Kassa (angekreuzt), Beschreibung, Datum/Unterschrift – rechts das Foto.
+ * info: { kassa: 'Feuerwehrkassa' | 'Mannschaftskassa' | '', beschreibung, datum (ISO), betrag (Cent) }
  * Nur für Belege; Transparent-Fotos der Sponsoren bleiben Bilder (sie kommen ins Dankesschreiben).
  */
-async function bildAlsPdf(file) {
+async function bildAlsPdf(file, info = {}) {
   await ladeSkript(PDFLIB);
+  const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
   const bmp = await createImageBitmap(file);
   const f = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
@@ -736,13 +739,68 @@ async function bildAlsPdf(file) {
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   ctx.drawImage(bmp, 0, 0, c.width, c.height);
   const jpg = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
-  const pdf = await window.PDFLib.PDFDocument.create();
+  const pdf = await PDFDocument.create();
   const img = await pdf.embedJpg(await jpg.arrayBuffer());
-  // A4 hoch oder quer, je nach Bild; 18 pt Rand
-  const [W, H] = c.width > c.height ? [841.89, 595.28] : [595.28, 841.89];
-  const s = Math.min((W - 36) / c.width, (H - 36) / c.height);
+  const normal = await pdf.embedFont(StandardFonts.Helvetica), fett = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const W = 595.28, H = 841.89, page = pdf.addPage([W, H]);
+  const schwarz = rgb(0, 0, 0), grau = rgb(0.45, 0.45, 0.45);
+  // nur Zeichen, die die Standardschrift kann
+  const sauber = t => String(t || '').replace(/[^\x20-\x7E\xA0-\xFF€„“”‚‘’–—…•]/g, '');
+  const text = (t, x, y, size = 10, font = normal, color = schwarz) => page.drawText(sauber(t), { x, y, size, font, color });
+  const linie = (x1, y1, x2, y2, d = 0.8) => page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: d, color: schwarz });
+  const umbrechen = (t, breite, size, font = normal) => {
+    const zeilen = [];
+    for (const absatz of String(t || '').split('\n').map(sauber)) {
+      let z = '';
+      for (const wort of absatz.split(/\s+/).filter(Boolean)) {
+        const probe = z ? z + ' ' + wort : wort;
+        if (font.widthOfTextAtSize(probe, size) <= breite) z = probe; else { if (z) zeilen.push(z); z = wort; }
+      }
+      zeilen.push(z);
+    }
+    return zeilen;
+  };
+
+  // Kopf: Logo links, Adresse rechts, Linie
+  try {
+    const logo = await pdf.embedJpg(await (await fetch('beleg-logo.jpg')).arrayBuffer());
+    page.drawImage(logo, { x: 40, y: H - 92, width: 190, height: 190 * logo.height / logo.width });
+  } catch { text('FREIWILLIGE FEUERWEHR PICHL', 40, H - 70, 14, fett); }
+  const adr = '4849 Puchkirchen, Pichl 6';
+  text(adr, W - 40 - normal.widthOfTextAtSize(adr, 9), H - 52, 9);
+  linie(40, H - 102, W - 40, H - 102, 1.2);
+
+  // Rahmen mit linker Spalte
+  const x0 = 40, x1 = 190, x2 = W - 40, oben = H - 115, unten = 70;
+  page.drawRectangle({ x: x0, y: unten, width: x2 - x0, height: oben - unten, borderColor: schwarz, borderWidth: 0.8 });
+  linie(x1, oben, x1, unten);
+  const y1 = oben - 70, y2 = y1 - 70;
+  linie(x0, y1, x1, y1); linie(x0, y2, x1, y2);
+  // Beleg + Betrag
+  text('Beleg', x0 + 8, oben - 30, 12, fett);
+  if (info.betrag) text(`${fmt(Math.abs(info.betrag))} €`, x0 + 8, oben - 52, 12);
+  // Kassa: Kästchen, gewählte angekreuzt
+  ['Feuerwehrkassa', 'Mannschaftskassa'].forEach((k, i) => {
+    const y = y1 - 26 - i * 24;
+    page.drawRectangle({ x: x0 + 14, y: y - 1, width: 9, height: 9, borderColor: schwarz, borderWidth: 0.8 });
+    if (info.kassa === k) { linie(x0 + 15, y, x0 + 22, y + 7, 1.2); linie(x0 + 15, y + 7, x0 + 22, y, 1.2); }
+    text(k, x0 + 30, y, 10.5, fett);
+  });
+  // Beschreibung
+  text('Beschreibung', x0 + 8, y2 - 22, 11, fett);
+  umbrechen(info.beschreibung, x1 - x0 - 16, 10).slice(0, 30).forEach((z, i) => text(z, x0 + 8, y2 - 42 - i * 13, 10));
+  // Datum, Unterschrift
+  linie(x0 + 8, unten + 28, x1 - 8, unten + 28, 0.6);
+  if (info.datum) text(deDate(info.datum), x0 + 8, unten + 33, 10);
+  text('Datum, Unterschrift', x0 + 8, unten + 12, 10, fett);
+
+  // Foto rechts einpassen
+  const bx = x1 + 8, by = unten + 8, bw = x2 - x1 - 16, bh = oben - unten - 16;
+  const s = Math.min(bw / c.width, bh / c.height);
   const w = c.width * s, h = c.height * s;
-  pdf.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+  page.drawImage(img, { x: bx + (bw - w) / 2, y: by + (bh - h) / 2, width: w, height: h });
+
+  text('Freiwillige Feuerwehr Pichl – Beleg aus dem Kassenbuch', x0, 50, 7.5, normal, grau);
   c.width = c.height = 0;
   return new File([await pdf.save()], file.name.replace(/\.\w+$/, '') + '.pdf', { type: 'application/pdf' });
 }
@@ -814,7 +872,7 @@ function belegeBox(sel, opts) {
           // Fotos von Belegen als PDF speichern (Sponsor-Fotos bleiben Bilder)
           if (opts.alsPdf && /^image\//.test(f.type)) {
             status.textContent = `Foto wird zu PDF … (${n + 1}/${files.length})`;
-            try { f = await bildAlsPdf(f); } catch (e) { console.warn('Foto nicht als PDF gespeichert', e); }
+            try { f = await bildAlsPdf(f, opts.formular ? opts.formular() : {}); } catch (e) { console.warn('Foto nicht als PDF gespeichert', e); }
           }
           status.textContent = `Lade hoch … (${n + 1}/${files.length})`;
           if (f.size > MAX_BELEG) { toast(`${orig.name}: auch verkleinert noch größer als 15 MB.`, true); continue; }
@@ -1056,6 +1114,14 @@ function buchungDialog(b) {
       const fest = verById($('#bVer')?.value || b.veranstaltung);
       return belegDateiname({ datum: b.datum || $('#bDatum')?.value, partner: partner || zweck,
         zusatz: fest ? fest.name.replace(/\s*\d{4}$/, '') : '', betrag: b.betrag || parseAmount($('#bBetrag')?.value) || 0, rechnungsNr: rechnungsNrAus(b.text) });
+    },
+    // Beleg-Formular für Fotos: Kassa = Konto der Buchung, Beschreibung = Bank-Text, Kategorie und Fest
+    formular: () => {
+      const fest = verById($('#bVer')?.value || b.veranstaltung);
+      const kat = katById($('#bKat')?.value || b.kategorie);
+      return { kassa: kontoById(b.konto)?.name || '', datum: b.datum || $('#bDatum')?.value,
+        betrag: b.betrag || parseAmount($('#bBetrag')?.value) || 0,
+        beschreibung: [kurzBank(b.text || $('#bText')?.value), kat ? `Kontierung: ${kat.nr ? kat.nr + ' ' : ''}${kat.name}` : '', fest ? `Fest: ${fest.name}` : ''].filter(Boolean).join('\n') };
     },
     speichern: neu ? null : liste => updateDoc(doc(db, 'buchungen', b.id), { belege: liste }),
   });
@@ -1946,6 +2012,8 @@ function postenDialog(v, p) {
     basis: `belege/${v.jahr}/posten/${v.id}/${neu ? neuPosten.id : p.id}`, liste: p.belege, edit, alsPdf: true,
     dateiname: () => belegDateiname({ datum: $('#pDatum')?.value || p.datum, partner: $('#pText')?.value || p.text || $('#pBereich')?.value,
       zusatz: v.name.replace(/\s*\d{4}$/, ''), betrag: parseAmount($('#pBetrag')?.value) || p.betrag || 0, rechnungsNr: $('#pBeleg')?.value || '' }),
+    formular: () => ({ kassa: '', datum: $('#pDatum')?.value || p.datum, betrag: parseAmount($('#pBetrag')?.value) || p.betrag || 0,
+      beschreibung: [$('#pText')?.value || p.text, $('#pBereich')?.value || p.bereich, `Fest: ${v.name}`].filter(Boolean).join('\n') }),
     speichern: neu ? null : liste => updateDoc(doc(db, 'veranstaltungen', v.id, 'posten', p.id), { belege: liste }),
   });
 }

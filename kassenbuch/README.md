@@ -154,7 +154,9 @@ Beim Hochladen bekommt jeder Beleg automatisch einen sprechenden Namen nach dem 
 `JJJJ-MM-TT_Partner-Kurzbeschreibung_RE-Nummer_Betrag,CCEUR.pdf` – bei Bankbuchungen aus Datum, Auftraggeber/Empfänger,
 Fest, Rechnungsnummer (aus dem Bank-Text) und Betrag, bei Festkassa-Positionen aus Datum, Text, Fest, Beleg-Nr. und Betrag
 (z. B. `2025-09-30_Freddys-Verleih_RE-20250093_221,56EUR.pdf`). Mehrere Belege zur selben Buchung bekommen `_2`, `_3` … **Fotos** (📷 Foto oder Bilddatei) werden dabei als **PDF** (A4)
-gespeichert, damit alle Belege einheitlich PDFs sind; die Transparent-Fotos der Sponsoren bleiben Bilder.
+auf dem **Beleg-Formular** der FF Pichl gespeichert (wie die Word-Vorlage „Eigenbeleg“: Logo, links Beleg/Betrag,
+Kassa angekreuzt, Beschreibung mit Bank-Text, Kontierung und Fest, Datum/Unterschrift – rechts das Foto; Logo: `beleg-logo.jpg`).
+So sind alle Belege einheitlich PDFs; die Transparent-Fotos der Sponsoren bleiben Bilder.
 PDFs bleiben PDFs: Rechnungen mit Text (aus einem Programm, per E-Mail) werden nie verändert. **Gescannte PDFs** (nur Bilder, kein
 Text) über 1,5 MB werden beim Hochladen Seite für Seite mit etwa 150 dpi neu gespeichert – meist 80–90 % kleiner, gut lesbar.
 Gescannte PDFs dürfen dafür bis 40 MB groß sein. Wird die Datei nicht deutlich kleiner, bleibt das Original.
