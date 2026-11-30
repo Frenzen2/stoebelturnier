@@ -19,9 +19,9 @@ import {
   splitBankText, suchbegriff, belegNummern, chronoSort, gemeindeAbschluss, hatVp, excelKontierung, zuordnenKontierung,
   isKontiert, jahresabschluss, POSTEN_ARTEN,
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
-  sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten,
+  sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-11-18b';
+} from './lib.js?v=2026-11-30';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -785,11 +785,17 @@ function belegeBox(sel, opts) {
         if (!/^application\/pdf$|^image\//.test(orig.type)) { toast(`${orig.name}: nur PDF oder Bilder.`, true); continue; }
         status.textContent = `Lade hoch … (${n + 1}/${files.length})`;
         try {
-          const f = await verkleinern(orig, t => { status.textContent = `${t} (${n + 1}/${files.length})`; });
+          let f = await verkleinern(orig, t => { status.textContent = `${t} (${n + 1}/${files.length})`; });
           status.textContent = `Lade hoch … (${n + 1}/${files.length})`;
           if (f.size > MAX_BELEG) { toast(`${orig.name}: auch verkleinert noch größer als 15 MB.`, true); continue; }
           if (f !== orig && f.size < orig.size) toast(`${orig.name}: ${(orig.size / 1048576).toFixed(1).replace('.', ',')} MB → ${(f.size / 1048576).toFixed(1).replace('.', ',')} MB`);
           const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          // sprechender Name nach dem Beleg-Schema (Datum_Partner_RE-Nr_Betrag), bei mehreren Belegen _2, _3 …
+          if (opts.dateiname) {
+            const ext = (f.name.match(/\.(\w{2,5})$/) || [, f.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
+            const basisName = opts.dateiname(), nr = liste.length + 1;
+            f = new File([f], `${basisName}${nr > 1 ? '_' + nr : ''}.${ext}`, { type: f.type });
+          }
           const pfad = `${opts.basis}/${id}-${dateiName(f.name)}`;
           await uploadBytes(sRef(storage, pfad), f, {
             contentType: f.type || 'application/pdf',
@@ -799,7 +805,7 @@ function belegeBox(sel, opts) {
           liste.push({ id, name: f.name.slice(0, 120), pfad, typ: f.type || 'application/pdf', groesse: f.size, am: Date.now(), von: S.uid });
           neu.push(pfad);
           if (opts.speichern) await opts.speichern(liste);
-          logTo(null, 'beleg', `Hochgeladen: ${f.name}`);
+          logTo(null, 'beleg', `Hochgeladen: ${f.name}${f.name !== orig.name ? ` (Original: ${orig.name})` : ''} · ${groesse(f.size)} · ${opts.basis.split('/').slice(1).join('/')}`);
         } catch (e) { fail(e); }
       }
       status.textContent = '';
@@ -1015,6 +1021,12 @@ function buchungDialog(b) {
   const neuRef = neu ? doc(collection(db, 'buchungen')) : null;
   const belegeUi = belegeBox('#bBelege', {
     basis: `belege/${b.jahr || S.jahr}/buchung/${neu ? neuRef.id : b.id}`, liste: b.belege, edit,
+    dateiname: () => {
+      const { partner, zweck } = splitBankText(b.text || '');
+      const fest = verById($('#bVer')?.value || b.veranstaltung);
+      return belegDateiname({ datum: b.datum || $('#bDatum')?.value, partner: partner || zweck,
+        zusatz: fest ? fest.name.replace(/\s*\d{4}$/, '') : '', betrag: b.betrag || parseAmount($('#bBetrag')?.value) || 0, rechnungsNr: rechnungsNrAus(b.text) });
+    },
     speichern: neu ? null : liste => updateDoc(doc(db, 'buchungen', b.id), { belege: liste }),
   });
 
@@ -1902,6 +1914,8 @@ function postenDialog(v, p) {
   const neuPosten = neu ? doc(collection(db, 'veranstaltungen', v.id, 'posten')) : null;
   const postenBelege = belegeBox('#pBelege', {
     basis: `belege/${v.jahr}/posten/${v.id}/${neu ? neuPosten.id : p.id}`, liste: p.belege, edit,
+    dateiname: () => belegDateiname({ datum: $('#pDatum')?.value || p.datum, partner: $('#pText')?.value || p.text || $('#pBereich')?.value,
+      zusatz: v.name.replace(/\s*\d{4}$/, ''), betrag: parseAmount($('#pBetrag')?.value) || p.betrag || 0, rechnungsNr: $('#pBeleg')?.value || '' }),
     speichern: neu ? null : liste => updateDoc(doc(db, 'veranstaltungen', v.id, 'posten', p.id), { belege: liste }),
   });
 }

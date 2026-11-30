@@ -150,6 +150,10 @@ Den Steuerhinweis bitte mit der Gemeinde bzw. Steuerberatung abklären.
 
 An jede Bankbuchung und jede Festkassa-Position lassen sich Belege hängen: **📄 Datei wählen** (PDF oder Bild) oder am Handy
 **📷 Foto** direkt mit der Kamera. Fotos werden vor dem Hochladen verkleinert (max. 2000 px, JPEG), höchstens 15 MB pro Datei.
+Beim Hochladen bekommt jeder Beleg automatisch einen sprechenden Namen nach dem Schema
+`JJJJ-MM-TT_Partner-Kurzbeschreibung_RE-Nummer_Betrag,CCEUR.pdf` – bei Bankbuchungen aus Datum, Auftraggeber/Empfänger,
+Fest, Rechnungsnummer (aus dem Bank-Text) und Betrag, bei Festkassa-Positionen aus Datum, Text, Fest, Beleg-Nr. und Betrag
+(z. B. `2025-09-30_Freddys-Verleih_RE-20250093_221,56EUR.pdf`). Mehrere Belege zur selben Buchung bekommen `_2`, `_3` …
 PDFs bleiben PDFs: Rechnungen mit Text (aus einem Programm, per E-Mail) werden nie verändert. **Gescannte PDFs** (nur Bilder, kein
 Text) über 1,5 MB werden beim Hochladen Seite für Seite mit etwa 150 dpi neu gespeichert – meist 80–90 % kleiner, gut lesbar.
 Gescannte PDFs dürfen dafür bis 40 MB groß sein. Wird die Datei nicht deutlich kleiner, bleibt das Original.
