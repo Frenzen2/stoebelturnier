@@ -1221,6 +1221,38 @@ export function ueberweisungVorschlaege(kandidaten, offeneSponsoren) {
   });
 }
 
+// ── Dateinamen für Belege ────────────────────────────────────────────────────
+// Schema wie im Drive-Ordner der FF Pichl: JJJJ-MM-TT_Partner-Kurzbeschreibung[_RE-Nummer]_Betrag,CCEUR.pdf
+
+const RECHTSFORM = /\b(ges\.?\s*m\.?\s*b\.?\s*h\.?|gmbh(\s*&\s*co\.?\s*kg)?|co\.?\s*kg|e\.?\s*u\.?|kg|og|ag|egen|e\.?\s*gen\.?|gesmbh)(?=\s|$|[,.;])/gi;
+
+/** Text als Namensteil: Umlaute ausgeschrieben, ohne Rechtsform, Wörter mit Bindestrich */
+export function namensTeil(t, maxWoerter = 4) {
+  const ersetzt = String(t || '')
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
+    .replace(RECHTSFORM, ' ');
+  return ersetzt.normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .split(/[^A-Za-z0-9]+/).filter(w => w && !/^\d{5,}$/.test(w)).slice(0, maxWoerter).join('-').slice(0, 45);
+}
+
+/** Rechnungsnummer aus einem Bank-Text („Rechnung Nr. 0191658730“, „RE 2026-007“, „ER705“, „R546632“) */
+export function rechnungsNrAus(text) {
+  const t = String(text || '');
+  const m = t.match(/\b(?:rechnungs?\s*(?:nummer|nr\.?)?|re\.?\s*nr\.?|renr\.?|re|er|r)\s*[:.#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9][A-Z0-9\-\/]{2,})/i);
+  return m ? m[1].replace(/[\/]+/g, '-').replace(/-+$/, '') : '';
+}
+
+/**
+ * Dateiname (ohne Endung) für einen Beleg.
+ * { datum: 'JJJJ-MM-TT', partner, zusatz, betrag (Cent, Vorzeichen egal), rechnungsNr }
+ */
+export function belegDateiname({ datum, partner, zusatz, betrag, rechnungsNr }) {
+  const teil = [namensTeil(partner, 3), namensTeil(zusatz, 3)].filter(Boolean).join('-') || 'Beleg';
+  const re = rechnungsNr ? `_RE-${String(rechnungsNr).replace(/[^A-Za-z0-9\-]+/g, '-').slice(0, 25)}` : '';
+  const euro = (Math.abs(betrag || 0) / 100).toFixed(2).replace('.', ',');
+  return `${datum || 'ohne-Datum'}_${teil}${re}_${euro}EUR`;
+}
+
 /** Platzhalter {name}, {fest}, {betrag} … in Vorlagen ersetzen */
 export function fuelleVorlage(text, werte) {
   return String(text || '').replace(/\{(\w+)\}/g, (m, k) => (k in werte ? String(werte[k]) : m));

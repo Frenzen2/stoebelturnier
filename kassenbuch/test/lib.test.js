@@ -556,3 +556,17 @@ test('Bankbuchung mit Bereich (z. B. Transparente) in der Abrechnung', async () 
   assert.equal(r.ergebnis, 15000);
   assert.equal(r.buch.find(p => p.buchung?.id === 'r').bereich, 'Transparente');
 });
+
+test('Beleg-Dateiname nach dem Schema', async () => {
+  const { belegDateiname, rechnungsNrAus, namensTeil } = await import('../lib.js');
+  assert.equal(namensTeil('Brau Union Österreich AG'), 'Brau-Union-Oesterreich');
+  assert.equal(namensTeil('Brandschutz Attergau GmbH & Co KG'), 'Brandschutz-Attergau');
+  assert.equal(namensTeil('Fliesen Gaborek e.U.'), 'Fliesen-Gaborek');
+  assert.equal(rechnungsNrAus('Rechnung Nr. 0191658730'), '0191658730');
+  assert.equal(rechnungsNrAus('Freddys Verleih Rechnung Nr 20250093 Geschirrmobil'), '20250093');
+  assert.equal(rechnungsNrAus('Samhaber LKW Center R 553717/ 28.08.2025'), '553717');
+  assert.equal(rechnungsNrAus('Wechselgeld für Wiesnfest'), '');
+  assert.equal(belegDateiname({ datum: '2026-09-24', partner: 'Brau Union Österreich AG', zusatz: 'Wiesenfest', betrag: -33523, rechnungsNr: '0191658730' }),
+    '2026-09-24_Brau-Union-Oesterreich-Wiesenfest_RE-0191658730_335,23EUR');
+  assert.equal(belegDateiname({ datum: '2026-06-26', partner: 'Penny', zusatz: 'Eis Sonnwendfeuer', betrag: 4307 }), '2026-06-26_Penny-Eis-Sonnwendfeuer_43,07EUR');
+});
