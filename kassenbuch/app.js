@@ -21,7 +21,7 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-11-30';
+} from './lib.js?v=2026-11-30b';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -722,6 +722,31 @@ async function pdfVerkleinern(file, fortschritt) {
   } finally { pdf.destroy(); }
 }
 
+/**
+ * Foto eines Belegs als PDF (A4, Bild eingepasst, max. 2000 px, JPEG 82 %) – damit alle Belege einheitlich PDFs sind.
+ * Nur für Belege; Transparent-Fotos der Sponsoren bleiben Bilder (sie kommen ins Dankesschreiben).
+ */
+async function bildAlsPdf(file) {
+  await ladeSkript(PDFLIB);
+  const bmp = await createImageBitmap(file);
+  const f = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * f); c.height = Math.round(bmp.height * f);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  const jpg = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+  const pdf = await window.PDFLib.PDFDocument.create();
+  const img = await pdf.embedJpg(await jpg.arrayBuffer());
+  // A4 hoch oder quer, je nach Bild; 18 pt Rand
+  const [W, H] = c.width > c.height ? [841.89, 595.28] : [595.28, 841.89];
+  const s = Math.min((W - 36) / c.width, (H - 36) / c.height);
+  const w = c.width * s, h = c.height * s;
+  pdf.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+  c.width = c.height = 0;
+  return new File([await pdf.save()], file.name.replace(/\.\w+$/, '') + '.pdf', { type: 'application/pdf' });
+}
+
 async function verkleinern(file, fortschritt) {
   if (file.type === 'application/pdf') {
     if (file.size < PDF_VERKLEINERN_AB) return file;
@@ -786,6 +811,11 @@ function belegeBox(sel, opts) {
         status.textContent = `Lade hoch … (${n + 1}/${files.length})`;
         try {
           let f = await verkleinern(orig, t => { status.textContent = `${t} (${n + 1}/${files.length})`; });
+          // Fotos von Belegen als PDF speichern (Sponsor-Fotos bleiben Bilder)
+          if (opts.alsPdf && /^image\//.test(f.type)) {
+            status.textContent = `Foto wird zu PDF … (${n + 1}/${files.length})`;
+            try { f = await bildAlsPdf(f); } catch (e) { console.warn('Foto nicht als PDF gespeichert', e); }
+          }
           status.textContent = `Lade hoch … (${n + 1}/${files.length})`;
           if (f.size > MAX_BELEG) { toast(`${orig.name}: auch verkleinert noch größer als 15 MB.`, true); continue; }
           if (f !== orig && f.size < orig.size) toast(`${orig.name}: ${(orig.size / 1048576).toFixed(1).replace('.', ',')} MB → ${(f.size / 1048576).toFixed(1).replace('.', ',')} MB`);
@@ -1020,7 +1050,7 @@ function buchungDialog(b) {
   });
   const neuRef = neu ? doc(collection(db, 'buchungen')) : null;
   const belegeUi = belegeBox('#bBelege', {
-    basis: `belege/${b.jahr || S.jahr}/buchung/${neu ? neuRef.id : b.id}`, liste: b.belege, edit,
+    basis: `belege/${b.jahr || S.jahr}/buchung/${neu ? neuRef.id : b.id}`, liste: b.belege, edit, alsPdf: true,
     dateiname: () => {
       const { partner, zweck } = splitBankText(b.text || '');
       const fest = verById($('#bVer')?.value || b.veranstaltung);
@@ -1913,7 +1943,7 @@ function postenDialog(v, p) {
   });
   const neuPosten = neu ? doc(collection(db, 'veranstaltungen', v.id, 'posten')) : null;
   const postenBelege = belegeBox('#pBelege', {
-    basis: `belege/${v.jahr}/posten/${v.id}/${neu ? neuPosten.id : p.id}`, liste: p.belege, edit,
+    basis: `belege/${v.jahr}/posten/${v.id}/${neu ? neuPosten.id : p.id}`, liste: p.belege, edit, alsPdf: true,
     dateiname: () => belegDateiname({ datum: $('#pDatum')?.value || p.datum, partner: $('#pText')?.value || p.text || $('#pBereich')?.value,
       zusatz: v.name.replace(/\s*\d{4}$/, ''), betrag: parseAmount($('#pBetrag')?.value) || p.betrag || 0, rechnungsNr: $('#pBeleg')?.value || '' }),
     speichern: neu ? null : liste => updateDoc(doc(db, 'veranstaltungen', v.id, 'posten', p.id), { belege: liste }),
