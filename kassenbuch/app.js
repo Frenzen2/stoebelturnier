@@ -21,7 +21,7 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-11-30c';
+} from './lib.js?v=2026-12-05';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -1276,15 +1276,19 @@ async function regelnAnwenden() {
 
 /** Bisherige Importe des Jahres: je Datei, Konto und Importzeitpunkt (auf die Minute) */
 function bisherigeImporte() {
-  const m = new Map();
-  for (const b of S.buchungen) {
-    if (b.quelle !== 'import') continue;
-    const t = b.importiertAm?.toMillis?.() || 0;
-    const key = `${b.konto}|${b.datei || ''}|${Math.floor(t / 60000)}`;
-    if (!m.has(key)) m.set(key, { konto: b.konto, datei: b.datei || '(ohne Dateiname)', am: t, von: b.importiertVon, liste: [] });
-    m.get(key).liste.push(b);
+  // Ein Import = gleiche Lauf-ID; ältere Importe ohne ID: gleiches Konto + gleiche Datei, innerhalb von 15 Minuten
+  // (ein großer Import wird in mehreren Paketen gespeichert und kann über einen Minutenwechsel laufen)
+  const gruppen = [];
+  const importe = S.buchungen.filter(b => b.quelle === 'import')
+    .map(b => ({ b, t: b.importiertAm?.toMillis?.() || Date.now() }))
+    .sort((x, y) => x.t - y.t);
+  for (const { b, t } of importe) {
+    const g = b.importLauf ? gruppen.find(x => x.lauf === b.importLauf)
+      : gruppen.find(x => !x.lauf && x.konto === b.konto && x.datei === (b.datei || '(ohne Dateiname)') && t - x.bis <= 15 * 60000);
+    if (g) { g.liste.push(b); g.bis = Math.max(g.bis, t); continue; }
+    gruppen.push({ lauf: b.importLauf || '', konto: b.konto, datei: b.datei || '(ohne Dateiname)', am: t, bis: t, von: b.importiertVon, liste: [b] });
   }
-  return [...m.values()].sort((x, y) => y.am - x.am);
+  return gruppen.sort((x, y) => y.am - x.am);
 }
 
 function importListe() {
@@ -1486,6 +1490,7 @@ async function importieren() {
   const I = S.imp;
   const neu = I.result.rows.filter(r => r.status === 'neu');
   $('#impGo').disabled = true;
+  const importLauf = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // hält den Import zusammen (zum Löschen)
   try {
     for (let i = 0; i < neu.length; i += 100) {
       const batch = writeBatch(db);
@@ -1494,7 +1499,7 @@ async function importieren() {
           konto: I.konto, datum: r.datum, valuta: r.valuta, betrag: r.betrag, text: r.text, zeitstempel: r.zeitstempel || '', seq: r.zeile,
           jahr: Number(r.datum.slice(0, 4)), quelle: 'import', datei: I.datei.slice(0, 120),
           kategorie: r.kategorie, veranstaltung: r.veranstaltung || '', festArt: r.festArt || '',
-          importiertAm: serverTimestamp(), importiertVon: S.uid,
+          importiertAm: serverTimestamp(), importiertVon: S.uid, importLauf,
         });
       }
       if (i === 0) {
