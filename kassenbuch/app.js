@@ -21,7 +21,7 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-12-05';
+} from './lib.js?v=2026-12-05b';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -957,15 +957,15 @@ async function buchungenLoeschen(liste, was) {
   return true;
 }
 
+/** Bankbuchung kontieren. Neue Buchungen entstehen nur durch den Raika-Import. */
 function buchungDialog(b) {
-  const neu = !b;
+  if (!b) return;
   const edit = canBook() && !locked();
-  const imported = b?.quelle === 'import';
-  b = b || { konto: S.filter.konto || S.konten[0]?.id || '', datum: S.jahr === new Date().getFullYear() ? today() : `${S.jahr}-12-31`, betrag: 0, text: '', quelle: 'manuell' };
+  const imported = b.quelle === 'import';
   let splits = (b.splits || []).map(s => ({ ...s }));
   // Steht die Buchung über eine Position („+ als Position“, Abgleich) oder einen Sponsor im Festkassabuch,
   // zeigt die Auswahl dieses Fest – „nicht zugeordnet“ entfernt die Position bzw. löst den Sponsor.
-  const link = neu || b.veranstaltung ? null : (() => {
+  const link = b.veranstaltung ? null : (() => {
     const s = sponsorZuBuchung(b.id);
     if (s) return { typ: 'sponsor', v: s.v, e: s.e };
     const p = postenZuBuchung(b.id)[0];
@@ -983,7 +983,7 @@ function buchungDialog(b) {
     : `<div class="row">
         <label>Konto<select id="bKonto" ${ro}>${kontoOptions(b.konto)}</select></label>
         <label>Datum<input type="date" id="bDatum" value="${esc(b.datum)}" ${ro}></label>
-        <label>Betrag (Ausgaben mit −)<input id="bBetrag" class="num" inputmode="decimal" value="${neu ? '' : fmt(b.betrag)}" placeholder="-12,50" ${ro}></label>
+        <label>Betrag (Ausgaben mit −)<input id="bBetrag" class="num" inputmode="decimal" value="${fmt(b.betrag)}" placeholder="-12,50" ${ro}></label>
       </div>
       <label>Buchungstext<input id="bText" value="${esc(b.text)}" maxlength="500" ${ro}></label>`}
     <div id="singleKat" class="${splits.length ? 'hidden' : ''}">
@@ -1018,7 +1018,7 @@ function buchungDialog(b) {
     ${b.geaendertVon ? `<p class="muted small">Zuletzt geändert von ${esc(userName(b.geaendertVon))}</p>` : ''}`;
 
   const extra = [];
-  if (edit && !neu) extra.push({
+  if (edit) extra.push({
     label: 'Löschen', cls: 'danger', onClick: async () => {
       if (imported && !confirm('Diese Buchung kommt aus dem Bank-Import. Wirklich löschen? (Beim nächsten Import derselben Datei wird sie wieder angelegt.)')) return false;
       if (!imported && !confirm('Buchung löschen?')) return false;
@@ -1031,7 +1031,7 @@ function buchungDialog(b) {
     },
   });
 
-  modal(neu ? 'Neue Buchung' : (edit ? 'Buchung kontieren' : 'Buchung'), html, {
+  modal(edit ? 'Buchung kontieren' : 'Buchung', html, {
     wide: true, extra, ok: 'Speichern', cancel: edit ? 'Abbrechen' : 'Schließen',
     onOk: edit ? async () => {
       const data = { ...b };
@@ -1070,11 +1070,7 @@ function buchungDialog(b) {
       data.geaendertAm = serverTimestamp();
       data.geaendertVon = S.uid;
       const batch = writeBatch(db);
-      if (neu) {
-        data.erstelltAm = serverTimestamp(); data.erstelltVon = S.uid;
-        batch.set(neuRef, data);
-        logTo(batch, 'buchung', `Neu (von Hand): ${logB(data)}${data.kategorie ? ' → ' + katKz(data.kategorie) : ''}`);
-      } else {
+      {
         // splits entfernen, falls es vorher welche gab
         batch.set(doc(db, 'buchungen', b.id), data.splits ? data : { ...data, splits: deleteField() }, { merge: true });
         const aend = [];
@@ -1106,9 +1102,8 @@ function buchungDialog(b) {
       toast('Gespeichert.');
     } : null,
   });
-  const neuRef = neu ? doc(collection(db, 'buchungen')) : null;
   const belegeUi = belegeBox('#bBelege', {
-    basis: `belege/${b.jahr || S.jahr}/buchung/${neu ? neuRef.id : b.id}`, liste: b.belege, edit, alsPdf: true,
+    basis: `belege/${b.jahr || S.jahr}/buchung/${b.id}`, liste: b.belege, edit, alsPdf: true,
     dateiname: () => {
       const { partner, zweck } = splitBankText(b.text || '');
       const fest = verById($('#bVer')?.value || b.veranstaltung);
@@ -1123,7 +1118,7 @@ function buchungDialog(b) {
         betrag: b.betrag || parseAmount($('#bBetrag')?.value) || 0,
         beschreibung: [kurzBank(b.text || $('#bText')?.value), kat ? `Kontierung: ${kat.nr ? kat.nr + ' ' : ''}${kat.name}` : '', fest ? `Fest: ${fest.name}` : ''].filter(Boolean).join('\n') };
     },
-    speichern: neu ? null : liste => updateDoc(doc(db, 'buchungen', b.id), { belege: liste }),
+    speichern: liste => updateDoc(doc(db, 'buchungen', b.id), { belege: liste }),
   });
 
   function readSplits() {

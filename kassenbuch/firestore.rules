@@ -92,7 +92,8 @@ service cloud.firestore {
           && (!('belege' in b()) || (b().belege is list && b().belege.size() <= 30));
       }
       allow read: if isMember();
-      allow create: if isKassier() && validBuchung() && !locked(b().jahr);
+      // neue Buchungen kommen nur aus dem Raika-Import
+      allow create: if isKassier() && validBuchung() && !locked(b().jahr) && b().get('quelle', '') == 'import';
       allow update: if isKassier() && validBuchung() && !locked(b().jahr) && !locked(resource.data.jahr)
         // Bankdaten importierter Buchungen bleiben unverändert (nur kontieren erlaubt)
         && (resource.data.get('quelle', '') != 'import'
