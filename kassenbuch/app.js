@@ -21,7 +21,7 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-12-05b';
+} from './lib.js?v=2026-12-11';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -610,7 +610,13 @@ function viewBuchungen() {
   $('#exportBuch').addEventListener('click', () => exportBuchungen(list));
   $('#printKassabuch').addEventListener('click', () => {
     if (!f.konto) { toast('Bitte zuerst oben ein Konto wählen.', true); return; }
-    druckKassabuch(f.konto);
+    modal(`Kassabuch ${kontoById(f.konto)?.name || ''} drucken`, `<p class="muted">Wie soll das Kassabuch aussehen?</p>`, {
+      cancel: 'Abbrechen',
+      extra: [
+        { label: '📅 Chronologisch mit Saldo', onClick: () => druckKassabuch(f.konto) },
+        { label: '⚖ Einnahmen / Ausgaben je eine Seite (wie Excel)', cls: 'primary', onClick: () => druckKassabuchGetrennt(f.konto) },
+      ],
+    });
   });
   $('#selAll')?.addEventListener('click', e => { e.stopPropagation(); if (e.target.checked) list.forEach(b => S.sel.add(b.id)); else S.sel.clear(); render(true); });
   $$('#view tr[data-id]').forEach(tr => tr.addEventListener('click', e => {
@@ -2200,6 +2206,53 @@ function druckKassabuch(kontoId) {
       ${rows}
       <tr class="sum"><td colspan="3">Summe</td><td class="r">${fmt(se)}</td><td class="r">${fmt(sa)}</td><td></td><td class="r">${fmt(saldo)}</td></tr>
     </tbody></table>${sig(['Kassier', 'Rechnungsprüfer', 'Rechnungsprüfer'])}`);
+}
+
+/**
+ * Kassabuch wie die bisherige Excel („final_Kassabuch“): Einnahmen und Ausgaben je eine Seite,
+ * gerahmte Tabelle Datum | Bezeichnung | Betrag, darunter Kontostand-Rechnung und Kassaprüfer.
+ * Die kürzere Liste kommt zuerst, darunter der Abschluss; eine Zeile je Buchung (Text gekürzt).
+ * Die Schrift wird so gewählt, dass jede Liste auf eine A4-Seite passt (mindestens 6 pt).
+ */
+function druckKassabuchGetrennt(kontoId) {
+  const k = kontoById(kontoId);
+  const J = S.jahr;
+  const list = S.buchungen.filter(b => b.konto === kontoId).sort(chronoSort);
+  const anfang = anfangsbestaende()[kontoId] || 0;
+  const ein = list.filter(b => b.betrag >= 0), aus = list.filter(b => b.betrag < 0);
+  const se = ein.reduce((x, b) => x + b.betrag, 0), sa = aus.reduce((x, b) => x + b.betrag, 0);   // sa negativ
+  const euro = c => `${c < 0 ? '-' : ''}€ ${fmt(Math.abs(c))}`;
+  // Platz für die Zeilen in pt: A4 minus Rand und Kopf; die erste Seite trägt zusätzlich Abschluss + Kassaprüfer
+  const groesse = (n, platz) => Math.max(6, Math.min(9, (platz / Math.max(n, 1) - 2.4) / 1.2));
+  const tabelle = (titel, summeTitel, l, sum, platz) => `<div class="kb-seite">
+    <table class="kb-excel" style="font-size:${groesse(l.length, platz).toFixed(1)}pt">
+      <colgroup><col style="width:6.2em"><col><col style="width:7.5em"></colgroup>
+      <thead><tr><th colspan="3" class="kb-titel">${titel} ${J}</th></tr>
+        <tr><th>Datum</th><th>Bezeichnung</th><th class="r">Betrag</th></tr></thead>
+      <tbody>${l.map(b => {
+        const { partner, zweck } = splitBankText(b.text);
+        const text = [partner, zweck].filter(Boolean).join(' ') || b.text;
+        return `<tr><td class="r">${deDate(b.datum)}</td><td class="eng">${esc(text)}</td><td class="r">${euro(b.betrag)}</td></tr>`;
+      }).join('')}
+        <tr class="sum"><td colspan="2">${summeTitel} ${J}</td><td class="r">${euro(sum)}</td></tr></tbody>
+    </table>`;
+  const abschluss = `<table class="kb-stand"><tbody>
+      <tr><td>Kontostand per 31.12.${J - 1}</td><td class="r">${euro(anfang)}</td></tr>
+      <tr><td>Gesamteinnahmen ${J}</td><td class="r">${euro(se)}</td></tr>
+      <tr class="strich"><td>Summe</td><td class="r">${euro(anfang + se)}</td></tr>
+      <tr><td>Gesamtausgaben ${J}</td><td class="r">${euro(sa)}</td></tr>
+      <tr class="strich fett"><td>Kontostand per 31.12.${J}</td><td class="r">${euro(anfang + se + sa)}</td></tr>
+    </tbody></table>
+    <div class="kb-pruefung">
+      <p>Kassa wurde geprüft und für ______________________________________ befunden</p>
+      <p>Kassaprüfer: ____________________________ – geprüft am __________________</p>
+      <p>Kassaprüfer: ____________________________ – geprüft am __________________</p>
+    </div>`;
+  const E = l => tabelle('Einnahmen', 'Gesamteinnahmen', ein, se, l), A = l => tabelle('Ausgaben', 'Gesamtausgaben', aus, sa, l);
+  const html = aus.length <= ein.length
+    ? A(480) + abschluss + '</div>' + E(700) + '</div>'
+    : E(480) + abschluss + '</div>' + A(700) + '</div>';
+  printOut(`<p class="meta kb-kopf">Kassabuch ${esc(k.name)} ${J} · Freiwillige Feuerwehr ${esc(S.allgemein.ffName)}${k.iban ? ' · ' + esc(k.iban) : ''}</p>` + html);
 }
 
 function veranstaltungsTabelle() {
