@@ -30,7 +30,9 @@ eigenen Server, nur statische Dateien.
   laufender Kassabestand (Summe der zählenden Zeilen) und Abrechnung nach Bereichen. Druckbar mit Unterschriftszeilen.
 - **Feuerwehr-Rechnungsabschluss für die Gemeinde**: alle V-P mit Summen, Summe der Einnahmen und Ausgaben,
   Kassastand 01.01. und 01.01. des Folgejahres, Unterschriften (Rechnungsprüfer, Kassier, Feuerwehrkommandant). Wie das Blatt „Abschluß Gde“.
-- **Kassabuch** je Konto zum Ausdrucken: Nr., Datum, Bezeichnung, Einnahme, Ausgabe, Kontierung, laufender Saldo.
+- **Kassabuch** je Konto zum Ausdrucken, zwei Varianten: **wie die bisherige Excel** (Einnahmen und Ausgaben je eine Seite,
+  Datum/Bezeichnung/Betrag, darunter Kontostand per 31.12. und Kassaprüfer; die Schrift passt sich an, damit jede Liste auf eine Seite passt)
+  oder **chronologisch** mit Nr., Einnahme, Ausgabe, Kontierung und laufendem Saldo.
 - **Kontierung aus der bisherigen Excel übernehmen** (Spalten Belegnr., Datum, Bezeichnung, Betrag, Kontierung).
 - **Jahresabschluss**: Anfangsbestand, Einnahmen und Ausgaben je Kategorie und Konto, Umbuchungen, Endbestand,
   Abgleich mit dem Kontoauszug, Übersicht der Veranstaltungen. Hinweise auf Unkontiertes, offene Festkassen
