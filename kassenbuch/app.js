@@ -21,7 +21,7 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-12-24';
+} from './lib.js?v=2026-12-25';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -2587,8 +2587,15 @@ function bindSponsoren(v) {
       batch.delete(doc(db, 'veranstaltungen', v.id, 'posten', p.id));
     }
     logTo(batch, 'sponsoring', `${v.name}: Transparent-Positionen abgeglichen – ${doppelt.length} doppelte entfernt, ${neu.length} als Sponsoren angelegt (${links.size} Zahlungen zugeordnet)`);
-    await batch.commit().catch(fail);
-    toast(`${doppelt.length} doppelte entfernt (${offenDoppelt.length} Sponsoren angepasst, ${zahl.size} mit Bankbuchung), ${neu.length} Sponsoren angelegt.`);
+    // Festkassabuch-Zeilen dürfen nur bei offener Veranstaltung entfernt werden:
+    // eine abgeschlossene Veranstaltung dafür kurz öffnen und danach wieder abschließen
+    const vRef = doc(db, 'veranstaltungen', v.id), warZu = v.status === 'abgeschlossen';
+    try {
+      if (warZu) await updateDoc(vRef, { status: 'offen' });
+      await batch.commit();
+      toast(`${doppelt.length} doppelte entfernt (${offenDoppelt.length} Sponsoren angepasst, ${zahl.size} mit Bankbuchung), ${neu.length} Sponsoren angelegt.`);
+    } catch (err) { fail(err); }
+    finally { if (warZu) await updateDoc(vRef, { status: 'abgeschlossen' }).catch(fail); }
   });
 }
 
