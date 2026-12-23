@@ -14,6 +14,7 @@ eigenen Server, nur statische Dateien.
   | **Kassier** | Raika-CSV importieren, kontieren, Veranstaltungen und Festkassa führen, Jahr abschließen |
   | **Festkassa** | nur Einträge im Festkassabuch offener Veranstaltungen (z. B. für den Festkassier) |
   | **Kassaprüfer** | alles ansehen, auch das Änderungsprotokoll, aber nichts ändern |
+  | **Kommando (nur lesen)** | wie Kassaprüfer alles ansehen und drucken, aber ohne Änderungsprotokoll (für Kommandomitglieder) |
 
 - **Zwei Bankkonten**: *Feuerwehrkassa* und *Mannschaftskassa*. Weitere Konten (z. B. Sparbuch) lassen sich ergänzen.
 - **Raika-Import**: CSV-Export aus ELBA einlesen. Die Spalten werden automatisch erkannt.
@@ -167,7 +168,7 @@ Text) über 1,5 MB werden beim Hochladen Seite für Seite mit etwa 150 dpi neu g
 Gescannte PDFs dürfen dafür bis 40 MB groß sein. Wird die Datei nicht deutlich kleiner, bleibt das Original.
 
 - In der Buchungsliste zeigt **📎** die Anzahl der Belege; der Filter **Beleg → ohne Beleg** zeigt, wo noch einer fehlt.
-- Antippen öffnet den Beleg. Lesen dürfen alle mit Profil (auch Kassaprüfer); hochladen und löschen Kassier/Admin,
+- Antippen öffnet den Beleg. Lesen dürfen alle mit Profil (auch Kassaprüfer und Kommando); hochladen und löschen Kassier/Admin,
   bei der Festkassa auch die Rolle Festkassa. In abgeschlossenen Jahren lassen sich Belege nicht mehr löschen oder ergänzen.
 - **Jahresabschluss → 📎 Belege als ZIP** lädt alle Belege des Jahres herunter – geordnet nach Konto bzw. Fest,
   benannt nach Belegnummer, Datum und Text, mit einer **Belegliste.csv**.
@@ -357,7 +358,7 @@ Storage
 
 | Sammlung | Felder |
 |---|---|
-| `users/{uid}` | name, email, role (`admin` / `kassier` / `fest` / `pruefer`), active |
+| `users/{uid}` | name, email, role (`admin` / `kassier` / `fest` / `pruefer` / `kommando`), active |
 | `config/allgemein` | ffName, gemeinde, ort, strasse, plzOrt, email, kommandant, kassier, rechnungKonto, steuerhinweis, rechnungText, dankText |
 | `config/kategorien` | `list`: Kontenplan [{id, nr, name, art: E/A/U, konto, vp, inaktiv}] |
 | `config/regeln` | `list`: Kontierungsregeln [{muster (mit `\|` getrennt), richtung `+`/`-`, konto, kategorie, fest}] |
