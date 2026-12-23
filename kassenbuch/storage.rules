@@ -5,7 +5,7 @@ rules_version = '2';
 // Die Regeln lesen Rolle und Jahressperre aus Firestore – beim ersten Veröffentlichen fragt die Konsole,
 // ob Storage auf Firestore zugreifen darf: bestätigen.
 //
-//  - Lesen: alle mit aktivem Profil (auch Kassaprüfer)
+//  - Lesen: alle mit aktivem Profil (auch Kassaprüfer und Kommando)
 //  - Belege zu Bankbuchungen: Admin und Kassier
 //  - Belege zu Festkassa-Posten: Admin, Kassier und Festkassa
 //  - Nur PDF und Bilder, höchstens 15 MB; in abgeschlossenen Jahren weder hochladen noch löschen

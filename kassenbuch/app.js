@@ -21,14 +21,14 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-12-23';
+} from './lib.js?v=2026-12-24';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const money = c => `<span class="${c < 0 ? 'minus' : c > 0 ? 'plus' : ''}">${fmt(c)}</span>`;
-const ROLE_NAMES = { admin: 'Admin', kassier: 'Kassier', fest: 'Festkassa', pruefer: 'Kassaprüfer' };
+const ROLE_NAMES = { admin: 'Admin', kassier: 'Kassier', fest: 'Festkassa', pruefer: 'Kassaprüfer', kommando: 'Kommando (nur lesen)' };
 
 // ── Firebase ─────────────────────────────────────────────────────────────────
 
@@ -3092,7 +3092,7 @@ function viewVerwaltung() {
   const admin = isAdmin();
   $('#view').innerHTML = `
     ${admin ? `<div class="card"><div class="toolbar"><h2 style="margin:0;flex:1">Benutzer</h2><button class="btn primary" id="newUser">+ Benutzer anlegen</button></div>
-      <p class="muted small">Rollen: <b>Admin</b> – alles · <b>Kassier</b> – importieren, kontieren, Festkassa, Jahr abschließen · <b>Festkassa</b> – nur Festkassa-Einträge bei offenen Veranstaltungen · <b>Kassaprüfer</b> – nur lesen.</p>
+      <p class="muted small">Rollen: <b>Admin</b> – alles · <b>Kassier</b> – importieren, kontieren, Festkassa, Jahr abschließen · <b>Festkassa</b> – nur Festkassa-Einträge bei offenen Veranstaltungen · <b>Kassaprüfer</b> – nur lesen, mit Protokoll · <b>Kommando</b> – nur lesen, ohne Protokoll.</p>
       <div class="tablewrap"><table class="t"><thead><tr><th>Name</th><th>E-Mail</th><th>Rolle</th><th>Status</th><th></th></tr></thead><tbody>
       ${S.users.map(u => `<tr class="${u.active === false ? 'muted' : ''}"><td>${esc(u.name)}</td><td class="small">${esc(u.email || '')}</td><td>${esc(ROLE_NAMES[u.role] || u.role)}</td>
         <td>${u.active === false ? 'deaktiviert' : 'aktiv'}</td><td class="r"><button class="btn small" data-user="${esc(u.id)}">Bearbeiten</button> <button class="btn small" data-reset="${esc(u.id)}" title="Link zum Passwort-Setzen senden">🔑</button></td></tr>`).join('')}

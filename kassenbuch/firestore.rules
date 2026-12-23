@@ -8,6 +8,7 @@ rules_version = '2';
 //   kassier – Bank-Import, Buchungen kontieren, Veranstaltungen und Festkassa, Jahr abschließen
 //   fest    – nur Festkassa-Posten bei offenen Veranstaltungen eintragen (z. B. Festkassier)
 //   pruefer – Kassaprüfer: darf alles lesen, aber nichts ändern
+//   kommando – Kommandomitglieder: wie Kassaprüfer nur lesen, aber ohne Änderungsprotokoll
 //
 // Grundprinzip wie beim Schichtplan: Ohne AKTIVES Profil in /users/{uid} sieht man nichts.
 // Abgeschlossene Jahre (/jahre/{jahr}.gesperrt == true) können nicht mehr verändert werden.
@@ -39,7 +40,7 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 60
-        && request.resource.data.role in ['admin', 'kassier', 'fest', 'pruefer']
+        && request.resource.data.role in ['admin', 'kassier', 'fest', 'pruefer', 'kommando']
         && request.resource.data.active is bool
         // Admins können sich nicht selbst aussperren
         && (uid != request.auth.uid
