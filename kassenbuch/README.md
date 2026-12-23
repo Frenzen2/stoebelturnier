@@ -46,6 +46,9 @@ Die App läuft im Browser auf Computer, Tablet und Handy – ohne Installation, 
 
 Beim Öffnen startet die App immer in der **Übersicht**. Das **Jahr** wechselt man oben mit **‹ ›** neben der Jahresauswahl
 oder am Computer mit den Tasten **← →** (nicht während man in einem Feld tippt).
+Bei mehreren Konten zeigt die Übersicht unter den Kontokarten zusätzlich **„Gesamt alle Konten“**.
+Mit **🌓** oben rechts wechselt die Darstellung zwischen Automatisch (wie Gerät), Hell und Dunkel (Dark Mode); die Wahl merkt sich der Browser.
+Ausdrucke und PDFs sind immer hell.
 
 **Drucken am Handy/Tablet:** Statt des Druckdialogs öffnet sich eine **Druckansicht** (Seitenvorschau in A4) mit
 **🖨 Drucken** und **↗ Teilen / PDF** – letzteres öffnet die Seite im Browser, dort über *Teilen → Drucken* bzw.

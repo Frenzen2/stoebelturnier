@@ -21,7 +21,7 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-12-11';
+} from './lib.js?v=2026-12-23';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -345,6 +345,21 @@ function setJahr(y) {
   render();
 }
 $('#yearSel').addEventListener('change', e => setJahr(Number(e.target.value)));
+
+// Hell / Dunkel / Automatisch (System) – gespeichert im Browser
+const THEMES = [['', 'Automatisch (wie System)'], ['hell', 'Hell'], ['dunkel', 'Dunkel']];
+function themeSetzen(t) {
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  try { t ? localStorage.setItem('theme', t) : localStorage.removeItem('theme'); } catch { /* privat */ }
+  $('#themeBtn').title = `Darstellung: ${THEMES.find(x => x[0] === t)[1]} – antippen zum Wechseln`;
+}
+$('#themeBtn').addEventListener('click', () => {
+  const akt = document.documentElement.dataset.theme || '';
+  const neu = THEMES[(THEMES.findIndex(x => x[0] === akt) + 1) % THEMES.length][0];
+  themeSetzen(neu);
+  toast(`Darstellung: ${THEMES.find(x => x[0] === neu)[1]}`);
+});
+themeSetzen(document.documentElement.dataset.theme || '');
 $('#yearPrev').addEventListener('click', () => setJahr(S.jahr - 1));
 $('#yearNext').addEventListener('click', () => setJahr(S.jahr + 1));
 // Tasten ← / → wechseln das Jahr – nicht beim Tippen in einem Feld und nicht in einem offenen Dialog
@@ -461,6 +476,14 @@ function viewUebersicht() {
       <div class="val">${unk.length}</div>
       <div class="sub">${unk.length ? 'Antippen zum Kontieren' : 'Alles kontiert 👍'}${lastImport ? ` · letzte Bankbuchung ${deDate(lastImport)}` : ''}</div>
     </div></div>`;
+  if (S.konten.length > 1) {
+    const g = r.gesamt;
+    html += `<div class="stat gesamt">
+      <div class="lbl">Gesamt alle Konten · Stand ${S.jahr}</div>
+      <div class="val">${eur(g.ende)}</div>
+      <div class="sub">Anfang ${fmt(g.anfang)} · Einnahmen <span class="plus">${fmt(g.einnahmen)}</span> · Ausgaben <span class="minus">${fmt(-g.ausgaben)}</span>${g.umbuchungen ? ` · Umbuchungen ${fmt(g.umbuchungen)}` : ''}</div>
+    </div>`;
+  }
 
   html += `<div class="card" style="margin-top:16px"><h2>Veranstaltungen ${S.jahr}</h2>`;
   if (!S.veranstaltungen.length) html += `<p class="muted">Noch keine Veranstaltungen angelegt – unter „Festkassa“.</p>`;
@@ -2938,7 +2961,7 @@ const istMobil = () => matchMedia('(pointer: coarse)').matches || navigator.stan
 function druckDokument(html) {
   const css = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n').replace(/@media print\s*\{/g, '@media all {');
   const titel = (new DOMParser().parseFromString(html, 'text/html').querySelector('h1')?.textContent || 'Kassenbuch FF Pichl').trim();
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  return `<!doctype html><html lang="de" data-theme="hell"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <base href="${esc(location.href)}"><title>${esc(titel)}</title>
     <style>${css}
       html, body { background: #fff; } body { margin: 0; padding: 10mm; }
