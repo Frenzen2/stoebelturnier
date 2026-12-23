@@ -789,6 +789,23 @@ export function veranstaltungsAbrechnung(eigenePosten, alleBankTeile) {
 }
 
 /** Transparent-/Sponsor-Positionen des Festkassabuchs (Einnahme, Bereich „Transparente“ o. ä.) */
+/**
+ * Sponsor-Eintrag aus einer Transparent-Position des Festkassabuchs – so, dass er im Festkassabuch genau
+ * gleich zählt: Betrag, Zahlweg, Bereich, „zählt nicht ins Ergebnis“, verknüpfte Bankbuchung, Belege und Beleg-Nr. bleiben.
+ * b: sicher erkannte Bankbuchung (falls die Position noch keine hat).
+ */
+export function sponsorAusPosten(p, v, b = null) {
+  const e = {
+    name: p.text || 'Sponsor', betrag: p.betrag, zahlweg: p.zahlweg === 'ueberweisung' ? 'ueberweisung' : 'bar',
+    status: 'bezahlt', rechnungsNr: '', leistung: `Transparentwerbung ${v.name}`,
+    bezahltAm: b?.datum || p.datum || v.bis || v.von || '', buchungId: p.buchungId || b?.id || '',
+    bereich: p.bereich || 'Transparente', belege: p.belege || [],
+  };
+  if (p.beleg) e.beleg = p.beleg;
+  if (p.ergebnis === false) e.ergebnis = false;
+  return e;
+}
+
 export const istTransparentPosten = p => p.art === 'einnahme'
   && (/transparent|sponsor/i.test(p.bereich || '') || /transparent|trasparent|sponsor|werbebeitrag|werbung|banner/.test(norm(p.text || '')));
 
@@ -1050,8 +1067,8 @@ export function sponsorPosten(eintraege) {
   return (eintraege || []).filter(e => e.status === 'bezahlt' && e.betrag > 0).map(e => ({
     id: 'sp_' + e.id, sponsorId: e.id, sponsor: true,
     art: 'einnahme', betrag: e.betrag, datum: e.bezahltAm || e.rechnungsDatum || '', zeit: '',
-    zahlweg: e.zahlweg === 'bar' ? 'bar' : 'ueberweisung', ergebnis: true,
-    bereich: e.bereich || 'Transparente', text: e.name, beleg: e.rechnungsNr || '',
+    zahlweg: e.zahlweg === 'bar' ? 'bar' : 'ueberweisung', ergebnis: e.ergebnis !== false,
+    bereich: e.bereich || 'Transparente', text: e.name, beleg: e.rechnungsNr || e.beleg || '',
     buchungId: e.buchungId || '', belege: e.belege || [],
   }));
 }
