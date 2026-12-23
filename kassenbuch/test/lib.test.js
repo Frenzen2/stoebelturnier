@@ -7,6 +7,7 @@ import {
   festArtVorschlag, veranstaltungImText, bankPosten,
   DEFAULT_KATEGORIEN, DEFAULT_REGELN, decodeText, ibanFromName, toCsv, splitBankText, suchbegriff,
   belegNummern, gemeindeAbschluss, hatVp, excelKontierung, zuordnenKontierung, postenInfo,
+  istTransparentPosten, sponsorAusPosten, sponsorPosten,
 } from '../lib.js';
 
 test('Beträge', () => {
@@ -569,4 +570,26 @@ test('Beleg-Dateiname nach dem Schema', async () => {
   assert.equal(belegDateiname({ datum: '2026-09-24', partner: 'Brau Union Österreich AG', zusatz: 'Wiesenfest', betrag: -33523, rechnungsNr: '0191658730' }),
     '2026-09-24_Brau-Union-Oesterreich-Wiesenfest_RE-0191658730_335,23EUR');
   assert.equal(belegDateiname({ datum: '2026-06-26', partner: 'Penny', zusatz: 'Eis Sonnwendfeuer', betrag: 4307 }), '2026-06-26_Penny-Eis-Sonnwendfeuer_43,07EUR');
+});
+
+test('Transparent-Positionen → Sponsoren: Festkassabuch zählt danach genau gleich', () => {
+  const v = { name: 'Wiesenfest 2025', von: '2025-09-19', bis: '2025-09-21' };
+  const bank = { id: 'b1', datum: '2025-10-02', betrag: 20000, konto: 'feuerwehr', text: 'Firma Y' };
+  const posten = [
+    { id: 'w', art: 'wechselgeld', betrag: 50000, datum: '2025-09-19' },
+    { id: 'e', art: 'einnahme', betrag: 120000, datum: '2025-09-20', bereich: 'Schank' },
+    { id: 't1', art: 'einnahme', betrag: 15000, datum: '2025-09-20', bereich: 'Transparente', text: 'Firma X', zahlweg: 'bar', beleg: '7', belege: [{ pfad: 'a.pdf' }] },
+    { id: 't2', art: 'einnahme', betrag: 20000, datum: '2025-09-25', bereich: 'Transparente', text: 'Firma Y', zahlweg: 'ueberweisung', buchungId: 'b1' },
+    { id: 't3', art: 'einnahme', betrag: 8000, datum: '2025-09-25', bereich: 'Transparente', text: 'Firma Z', zahlweg: 'ueberweisung', ergebnis: false },
+  ];
+  // die Bankbuchung ist auch dem Fest zugeordnet – darf trotzdem nur einmal zählen
+  const bankTeile = [{ ...bank, veranstaltung: 'v', festArt: 'bank', buchung: bank }];
+  const vorher = veranstaltungsAbrechnung(posten, bankTeile);
+  const sponsoren = posten.filter(istTransparentPosten).map((p, i) => ({ id: 's' + i, ...sponsorAusPosten(p, v) }));
+  const nachher = veranstaltungsAbrechnung([...posten.filter(p => !istTransparentPosten(p)), ...sponsorPosten(sponsoren)], bankTeile);
+  for (const k of ['einnahmen', 'ausgaben', 'ergebnis', 'ueberwEinnahmen', 'neutralEin']) assert.equal(nachher[k], vorher[k], k);
+  assert.deepEqual(nachher.bereiche, vorher.bereiche);
+  assert.equal(sponsoren[0].beleg, '7');
+  assert.deepEqual(sponsoren[0].belege, [{ pfad: 'a.pdf' }]);
+  assert.equal(sponsoren[1].buchungId, 'b1');
 });

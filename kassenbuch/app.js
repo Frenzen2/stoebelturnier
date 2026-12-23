@@ -19,9 +19,9 @@ import {
   splitBankText, suchbegriff, belegNummern, chronoSort, gemeindeAbschluss, hatVp, excelKontierung, zuordnenKontierung,
   isKontiert, jahresabschluss, POSTEN_ARTEN,
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
-  sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, belegDateiname, rechnungsNrAus,
+  sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, sponsorAusPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-12-24';
+} from './lib.js?v=2026-12-25';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -2556,12 +2556,13 @@ function bindSponsoren(v) {
       ${rest.length ? `<p><b>${rest.length}</b> Positionen werden als neue (bezahlte) Sponsoren angelegt; Überweisungen werden – wo möglich – gleich der Bankbuchung zugeordnet.</p>` : ''}
       <p class="muted small">Das Ergebnis zählt danach jeden Sponsor genau einmal.</p>`, 'Abgleichen')) return;
     const neu = rest.map(({ posten: p }) => ({ p, id: doc(collection(db, 'x')).id, e: { name: p.text || 'Sponsor', betrag: p.betrag, zahlweg: p.zahlweg === 'ueberweisung' ? 'ueberweisung' : 'bar', status: 'offen', rechnungsNr: '' } }));
-    const links = new Map(sponsorZahlungen(neu.map(x => ({ ...x.e, id: x.id })), S.buchungen, vergebeneZahlungen()).filter(m => m.sicher).map(m => [m.eintrag.id, m.buchung]));
+    // Positionen mit schon verknüpfter Bankbuchung behalten diese; für die übrigen sichere Treffer suchen
+    const links = new Map(sponsorZahlungen(neu.filter(x => !x.p.buchungId).map(x => ({ ...x.e, id: x.id })), S.buchungen,
+      new Set([...vergebeneZahlungen(), ...neu.map(x => x.p.buchungId).filter(Boolean)])).filter(m => m.sicher).map(m => [m.eintrag.id, m.buchung]));
     const batch = writeBatch(db);
     for (const { p, id, e } of neu) {
       const b = links.get(id);
-      batch.set(spRef(v, id), { ...e, leistung: `Transparentwerbung ${v.name}`, status: 'bezahlt', bezahltAm: b?.datum || p.datum || v.bis || v.von,
-        buchungId: b?.id || '', bereich: p.bereich || 'Transparente', erfasstAm: serverTimestamp(), erfasstVon: S.uid });
+      batch.set(spRef(v, id), { ...sponsorAusPosten(p, v, b), erfasstAm: serverTimestamp(), erfasstVon: S.uid });
       batch.delete(doc(db, 'veranstaltungen', v.id, 'posten', p.id));
     }
     // offene Sponsoren, die im Festkassabuch schon als eingenommen stehen: auf „bezahlt“ setzen (sonst fiele der Betrag weg),
@@ -2584,11 +2585,22 @@ function bindSponsoren(v) {
         batch.update(spRef(v, e.id), { status: 'bezahlt', zahlweg: p.zahlweg === 'ueberweisung' ? 'ueberweisung' : 'bar',
           bezahltAm: bu?.datum || p.datum || v.bis || v.von, betrag: p.betrag || e.betrag, buchungId: bu?.id || e.buchungId || '' });
       }
+      // war die Position schon mit der Bankbuchung verknüpft, übernimmt der Sponsor die Verknüpfung (sonst zählte die Zahlung doppelt)
+      if (p.buchungId && !e.buchungId && !zahl.has(e.id) && !(e.status !== 'bezahlt' || anders(p, e))) batch.update(spRef(v, e.id), { buchungId: p.buchungId });
+      // Belege der Position zum Sponsor mitnehmen
+      if (p.belege?.length) batch.update(spRef(v, e.id), { belege: [...(e.belege || []), ...p.belege.filter(x => !(e.belege || []).some(y => y.pfad === x.pfad))].slice(0, 30) });
       batch.delete(doc(db, 'veranstaltungen', v.id, 'posten', p.id));
     }
     logTo(batch, 'sponsoring', `${v.name}: Transparent-Positionen abgeglichen – ${doppelt.length} doppelte entfernt, ${neu.length} als Sponsoren angelegt (${links.size} Zahlungen zugeordnet)`);
-    await batch.commit().catch(fail);
-    toast(`${doppelt.length} doppelte entfernt (${offenDoppelt.length} Sponsoren angepasst, ${zahl.size} mit Bankbuchung), ${neu.length} Sponsoren angelegt.`);
+    // Festkassabuch-Zeilen dürfen nur bei offener Veranstaltung entfernt werden:
+    // eine abgeschlossene Veranstaltung dafür kurz öffnen und danach wieder abschließen
+    const vRef = doc(db, 'veranstaltungen', v.id), warZu = v.status === 'abgeschlossen';
+    try {
+      if (warZu) await updateDoc(vRef, { status: 'offen' });
+      await batch.commit();
+      toast(`${doppelt.length} doppelte entfernt (${offenDoppelt.length} Sponsoren angepasst, ${zahl.size} mit Bankbuchung), ${neu.length} Sponsoren angelegt.`);
+    } catch (err) { fail(err); }
+    finally { if (warZu) await updateDoc(vRef, { status: 'abgeschlossen' }).catch(fail); }
   });
 }
 
