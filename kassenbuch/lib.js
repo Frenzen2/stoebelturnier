@@ -1290,3 +1290,104 @@ export function toCsv(rows) {
   // BOM, damit Excel Umlaute richtig anzeigt
   return '﻿' + rows.map(r => r.map(cell).join(';')).join('\r\n');
 }
+
+// ── Statistik ────────────────────────────────────────────────────────────────
+
+/**
+ * Kontostandsverlauf eines Jahres: Tagesendstand je Konto und gesamt, beginnend mit dem Anfangsbestand am 1.1.
+ * Ergebnis: [{ datum, stand: {konto: Cent}, gesamt }] – ein Punkt je Buchungstag.
+ */
+export function kontoVerlauf(buchungen, kontoIds, anfang, jahr) {
+  const stand = Object.fromEntries(kontoIds.map(id => [id, anfang[id] || 0]));
+  const summe = () => kontoIds.reduce((a, id) => a + stand[id], 0);
+  const out = [{ datum: `${jahr}-01-01`, stand: { ...stand }, gesamt: summe() }];
+  const tage = new Map();
+  for (const b of buchungen) {
+    if (!(b.konto in stand) || !b.datum) continue;
+    if (!tage.has(b.datum)) tage.set(b.datum, []);
+    tage.get(b.datum).push(b);
+  }
+  for (const d of [...tage.keys()].sort()) {
+    for (const b of tage.get(d)) stand[b.konto] += b.betrag;
+    const punkt = { datum: d, stand: { ...stand }, gesamt: summe() };
+    if (d === out[0].datum) out[0] = punkt; else out.push(punkt);
+  }
+  return out;
+}
+
+/** Einnahmen und Ausgaben (Beträge positiv) je Monat; Umbuchungen zwischen eigenen Konten zählen nicht. */
+export function monatsSummen(buchungen, kategorien, kontoIds) {
+  const umb = new Set(kategorien.filter(k => k.art === 'U').map(k => k.id));
+  const konten = new Set(kontoIds);
+  const m = Array.from({ length: 12 }, (_, i) => ({ monat: i + 1, einnahmen: 0, ausgaben: 0 }));
+  for (const b of buchungen) {
+    if (!konten.has(b.konto) || !b.datum) continue;
+    const row = m[Number(b.datum.slice(5, 7)) - 1];
+    if (!row) continue;
+    for (const p of parts(b)) {
+      if (umb.has(p.kategorie)) continue;
+      if (p.betrag >= 0) row.einnahmen += p.betrag; else row.ausgaben -= p.betrag;
+    }
+  }
+  return m;
+}
+
+/**
+ * Summen je Kategorie, getrennt nach Einnahmen und Ausgaben (Beträge positiv, größte zuerst).
+ * Ohne Kategorie: bei Konten ohne Kontierung deren Name (ohneNamen {konto: Name}), sonst „noch nicht kontiert“.
+ * Umbuchungen zählen nicht.
+ */
+export function kategorieSummen(buchungen, kategorien, kontoIds, ohneNamen = {}) {
+  const byId = Object.fromEntries(kategorien.map(k => [k.id, k]));
+  const konten = new Set(kontoIds);
+  const ein = new Map(), aus = new Map();
+  for (const b of buchungen) {
+    if (!konten.has(b.konto)) continue;
+    for (const p of parts(b)) {
+      const k = byId[p.kategorie];
+      if (k?.art === 'U') continue;
+      const name = k ? `${k.nr ? k.nr + ' ' : ''}${k.name}` : ohneNamen[b.konto] || 'noch nicht kontiert';
+      const map = p.betrag >= 0 ? ein : aus;
+      map.set(name, (map.get(name) || 0) + Math.abs(p.betrag));
+    }
+  }
+  const sortiert = map => [...map].map(([name, betrag]) => ({ name, betrag })).filter(x => x.betrag).sort((a, b) => b.betrag - a.betrag);
+  return { einnahmen: sortiert(ein), ausgaben: sortiert(aus) };
+}
+
+/** Die größten n Einträge, der Rest zusammengefasst als „Sonstige“. */
+export function topMitRest(liste, n = 8) {
+  if (liste.length <= n) return liste;
+  const rest = liste.slice(n - 1).reduce((a, x) => a + x.betrag, 0);
+  return [...liste.slice(0, n - 1), { name: `Sonstige (${liste.length - n + 1})`, betrag: rest, rest: true }];
+}
+
+/**
+ * Jahresvergleich: je Jahr Einnahmen, Ausgaben (ohne Umbuchungen) und Stand am Jahresende.
+ * anfangJahr(jahr) liefert den eingetragenen Anfangsbestand {konto: Cent} oder null –
+ * dann gilt der Endstand des Vorjahres.
+ */
+export function jahresVergleich(buchungen, kategorien, kontoIds, anfangJahr) {
+  const umb = new Set(kategorien.filter(k => k.art === 'U').map(k => k.id));
+  const konten = new Set(kontoIds);
+  const jahre = [...new Set(buchungen.filter(b => konten.has(b.konto)).map(b => b.jahr))].filter(Number.isInteger).sort();
+  const out = [];
+  let vorEnde = null;
+  for (const j of jahre) {
+    const eingetragen = anfangJahr(j);
+    const anfang = kontoIds.reduce((a, id) => a + (Number.isInteger(eingetragen?.[id]) ? eingetragen[id] : (vorEnde?.[id] ?? 0)), 0);
+    const ende = Object.fromEntries(kontoIds.map(id => [id, Number.isInteger(eingetragen?.[id]) ? eingetragen[id] : (vorEnde?.[id] ?? 0)]));
+    let einnahmen = 0, ausgaben = 0;
+    for (const b of buchungen) {
+      if (b.jahr !== j || !konten.has(b.konto)) continue;
+      ende[b.konto] += b.betrag;
+      for (const p of parts(b)) {
+        if (umb.has(p.kategorie)) continue;
+        if (p.betrag >= 0) einnahmen += p.betrag; else ausgaben -= p.betrag;
+      }
+    }
+    out.push({ jahr: j, anfang, einnahmen, ausgaben, ende: kontoIds.reduce((a, id) => a + ende[id], 0), endeJeKonto: { ...ende } });
+    vorEnde = ende;
+  }
+  return out;
+}

@@ -51,6 +51,13 @@ Bei mehreren Konten zeigt die Übersicht unter den Kontokarten zusätzlich **„
 Mit **🌓** oben rechts wechselt die Darstellung zwischen Automatisch (wie Gerät), Hell und Dunkel (Dark Mode); die Wahl merkt sich der Browser.
 Ausdrucke und PDFs sind immer hell.
 
+**Statistik** (nur Kassier und Admin): oben **Gesamt** oder eine einzelne Kassa wählen. Gezeigt werden Stand, Einnahmen/Ausgaben
+und Höchst-/Tiefststand, der **Kontostandsverlauf** über das Jahr (je Konto und gesamt), **Einnahmen und Ausgaben je Monat**,
+die größten Einnahmen und Ausgaben **nach Kategorie**, das **Ergebnis der Veranstaltungen** und ein **Jahresvergleich**
+(Einnahmen, Ausgaben, Stand am Jahresende). Umbuchungen zwischen eigenen Konten zählen nicht als Einnahme/Ausgabe.
+Antippen bzw. Darüberfahren zeigt die genauen Beträge; jedes Diagramm gibt es auch **als Tabelle**. Ist für ein Jahr
+kein Anfangsbestand eingetragen, rechnet die Statistik mit dem Endstand des Vorjahres laut Buchungen.
+
 **Drucken am Handy/Tablet:** Statt des Druckdialogs öffnet sich eine **Druckansicht** (Seitenvorschau in A4) mit
 **🖨 Drucken** und **↗ Teilen / PDF** – letzteres öffnet die Seite im Browser, dort über *Teilen → Drucken* bzw.
 *Als PDF sichern*. (In einer App, die vom Home-Bildschirm des iPhones gestartet wird, geht direktes Drucken nicht –

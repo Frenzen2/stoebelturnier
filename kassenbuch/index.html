@@ -22,6 +22,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
   --input: #fff; --hover: #f7f8fa; --soft: #fafbfc; --chip: #eef0f3;
   --warn-bg: #fef3c7; --warn-fg: #92400e; --ok-bg: #dcfce7; --ok-fg: #166534;
   --info-bg: #eff6ff; --info-fg: #1e3a8a; --lock-bg: #e0e7ff; --lock-fg: #3730a3; --split-bg: #f3e8ff; --split-fg: #6b21a8;
+  --serie-1: #257de0; --serie-2: #f47230; --serie-3: #00b894; --serie-4: #f2a600;
   color-scheme: light;
 }
 /* Dark Mode: automatisch nach Systemeinstellung oder manuell über 🌓 (data-theme) */
@@ -32,6 +33,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
     --input: #121620; --hover: #232a36; --soft: #161b24; --chip: #2a3140;
     --warn-bg: #3d2f0c; --warn-fg: #fcd34d; --ok-bg: #12321f; --ok-fg: #86efac;
     --info-bg: #132447; --info-fg: #bfdbfe; --lock-bg: #262a52; --lock-fg: #c7d2fe; --split-bg: #33204a; --split-fg: #e9d5ff;
+    --serie-1: #338ced; --serie-2: #e76624; --serie-3: #00a888; --serie-4: #d28e05;
     color-scheme: dark;
   }
 }
@@ -42,6 +44,7 @@ try { const t = localStorage.getItem('theme'); if (t) document.documentElement.d
     --input: #121620; --hover: #232a36; --soft: #161b24; --chip: #2a3140;
     --warn-bg: #3d2f0c; --warn-fg: #fcd34d; --ok-bg: #12321f; --ok-fg: #86efac;
     --info-bg: #132447; --info-fg: #bfdbfe; --lock-bg: #262a52; --lock-fg: #c7d2fe; --split-bg: #33204a; --split-fg: #e9d5ff;
+    --serie-1: #338ced; --serie-2: #e76624; --serie-3: #00a888; --serie-4: #d28e05;
     color-scheme: dark;
   }
 }
@@ -164,6 +167,8 @@ details.filter > summary::before { content: "▸ "; }
 details.filter[open] > summary::before { content: "▾ "; }
 .brand-kurz, .nur-klein { display: none; }
 
+/* sehr schmale Handys: nur das Logo statt „Kassenbuch“ */
+@media (max-width: 420px) { .brand-kurz { display: none !important; } }
 /* ── Handy ── */
 @media (max-width: 700px) {
   body { font-size: 15px; }
@@ -173,6 +178,8 @@ details.filter[open] > summary::before { content: "▾ "; }
   .brand-lang, .nur-gross, #whoami { display: none; }
   .brand-kurz, .nur-klein { display: inline; }
   #yearSel { padding: 6px 8px; }
+  .jahrwahl .btn { min-width: 0; padding: 0 10px; font-size: 1.2rem; }
+  .bar > .btn.small { padding: 4px 7px; }
   nav { padding: 0 4px; }
   nav button { padding: 8px 9px; font-size: .92rem; }
   .toolbar { gap: 6px; }
@@ -217,6 +224,28 @@ table.protokoll td:last-child { white-space: pre-line; }
 .stat.gesamt { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .stat.gesamt .val { font-size: 1.35rem; }
 .jahrwahl .btn:disabled { opacity: .35; }
+/* Statistik */
+.chart { position: relative; margin: 4px 0 6px; touch-action: pan-y; }
+.chart svg { display: block; overflow: visible; }
+.chart .gitter { stroke: var(--line); stroke-width: 1; }
+.chart .gitter.null { stroke: var(--muted); }
+.chart .achse { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .kreuz { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .gruppe .hl { fill: transparent; }
+.chart .gruppe.an .hl { fill: var(--hover); }
+.chart-tip { position: absolute; z-index: 5; pointer-events: none; background: var(--card); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 9px; font-size: .82rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.15); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-tip i, .legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.legende { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .85rem; color: var(--text); margin-bottom: 4px; }
+.stat-zwei { grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 0 16px; }
+.hbalken { display: grid; gap: 6px; }
+.hb-zeile { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; gap: 8px; align-items: center; font-size: .85rem; }
+.hb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-spur { position: relative; height: 14px; }
+.hb-balken { position: absolute; top: 0; bottom: 0; border-radius: 0 4px 4px 0; }
+.hb-balken.neg { border-radius: 4px 0 0 4px; }
+.hb-wert { font-variant-numeric: tabular-nums; text-align: right; min-width: 6.5em; }
+details.als-tabelle { margin-top: 6px; }
 /* Druckansicht am Handy */
 #druckVorschau { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; flex-direction: column; }
 #druckVorschau .dv-leiste { display: flex; gap: 8px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--card); border-bottom: 1px solid var(--line); }
@@ -337,6 +366,7 @@ table.protokoll td:last-child { white-space: pre-line; }
       <button data-tab="festkassa">Festkassa</button>
       <button data-tab="sponsoren">Sponsoren</button>
       <button data-tab="abschluss">Jahresabschluss</button>
+      <button data-tab="statistik" class="kassier-only">Statistik</button>
       <button data-tab="verwaltung" class="kassier-only">Verwaltung</button>
       <button data-tab="protokoll" class="log-only">Protokoll</button>
     </nav>
@@ -350,6 +380,6 @@ table.protokoll td:last-child { white-space: pre-line; }
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
-<script type="module" src="app.js?v=2026-12-25"></script>
+<script type="module" src="app.js?v=2026-12-29"></script>
 </body>
 </html>
