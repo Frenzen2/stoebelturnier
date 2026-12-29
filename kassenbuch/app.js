@@ -20,8 +20,8 @@ import {
   isKontiert, jahresabschluss, POSTEN_ARTEN,
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, sponsorAusPosten, belegDateiname, rechnungsNrAus,
-  veranstaltungsAbrechnung, toCsv,
-} from './lib.js?v=2026-12-25';
+  veranstaltungsAbrechnung, toCsv, kontoVerlauf, monatsSummen, kategorieSummen, topMitRest, jahresVergleich,
+} from './lib.js?v=2026-12-29';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -400,9 +400,9 @@ function draw(user) {
   // Fokus über das Neuzeichnen hinweg erhalten
   const key = inView ? focusKey(active) : null;
   const selStart = inView && typeof active.selectionStart === 'number' ? active.selectionStart : null;
-  const allowed = { import: canBook(), verwaltung: canBook(), protokoll: canLog() };
+  const allowed = { import: canBook(), verwaltung: canBook(), statistik: canBook(), protokoll: canLog() };
   if (allowed[S.tab] === false) S.tab = 'uebersicht';
-  const views = { uebersicht: viewUebersicht, buchungen: viewBuchungen, import: viewImport, festkassa: viewFestkassa, sponsoren: viewSponsoren, abschluss: viewAbschluss, verwaltung: viewVerwaltung, protokoll: viewProtokoll };
+  const views = { uebersicht: viewUebersicht, buchungen: viewBuchungen, import: viewImport, festkassa: viewFestkassa, sponsoren: viewSponsoren, abschluss: viewAbschluss, verwaltung: viewVerwaltung, statistik: viewStatistik, protokoll: viewProtokoll };
   (views[S.tab] || viewUebersicht)();
   if (key) {
     const el = $('#view').querySelector(key);
@@ -3362,6 +3362,252 @@ function regelDialog(idx) {
 }
 
 // ── Protokoll ────────────────────────────────────────────────────────────────
+
+// ── Statistik (Kassier und Admin) ────────────────────────────────────────────
+
+const MONATE = ['Jän', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const euroRund = c => `${(c / 100).toLocaleString('de-DE', { maximumFractionDigits: 0 })} €`;
+/** Farbe je Konto: feste Reihenfolge der Konten, nie nach Rang */
+const kontoFarbe = id => `var(--serie-${(S.konten.findIndex(k => k.id === id) % 4) + 1})`;
+
+/** „schöne“ Achsenwerte für den Bereich lo..hi (Cent) */
+function achse(lo, hi, n = 5) {
+  if (lo === hi) { hi = lo + 10000; }
+  const roh = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(roh));
+  const schritt = [1, 2, 2.5, 5, 10].map(f => f * p).find(s => s >= roh);
+  const a = Math.floor(lo / schritt) * schritt, b = Math.ceil(hi / schritt) * schritt;
+  const ticks = [];
+  for (let v = a; v <= b + schritt / 2; v += schritt) ticks.push(Math.round(v));
+  return { lo: a, hi: b, ticks };
+}
+
+/** Alle Buchungen und Jahre für den Jahresvergleich – einmal je Sitzung laden */
+function statAlleLaden() {
+  if (S.statAlle !== undefined) return;
+  S.statAlle = null;
+  Promise.all([getDocs(collection(db, 'buchungen')), getDocs(collection(db, 'jahre'))]).then(([b, j]) => {
+    S.statAlle = b.docs.map(d => ({ id: d.id, ...d.data() }));
+    S.statJahre = Object.fromEntries(j.docs.map(d => [d.id, d.data()]));
+    render();
+  }).catch(e => { S.statAlle = []; S.statJahre = {}; fail(e); });
+}
+
+function viewStatistik() {
+  statAlleLaden();
+  const filter = S.konten.some(k => k.id === S.statKonto) ? S.statKonto : '';
+  const ids = filter ? [filter] : S.konten.map(k => k.id);
+  const alleIds = S.konten.map(k => k.id);
+  // Jahresvergleich (alle Konten einzeln): andere Jahre aus dem einmaligen Laden, das aktuelle Jahr live.
+  // Anfangsbestand: eingetragen (bzw. Endsaldo des abgeschlossenen Vorjahres), sonst Endstand des Vorjahres laut Buchungen
+  const eingetragen = j => {
+    const d = j === S.jahr ? S.jahrDoc : S.statJahre?.[j], vor = j === S.jahr ? S.vorjahrDoc : S.statJahre?.[j - 1];
+    const out = {};
+    for (const id of alleIds) {
+      const x = Number.isInteger(d?.anfang?.[id]) ? d.anfang[id] : vor?.endsalden?.[id];
+      if (Number.isInteger(x)) out[id] = x;
+    }
+    return out;
+  };
+  const alleJahre = S.statAlle ? jahresVergleich([...S.statAlle.filter(b => b.jahr !== S.jahr), ...S.buchungen], S.kategorien, alleIds, eingetragen) : null;
+  const vorjahrEnde = alleJahre?.filter(j => j.jahr < S.jahr).at(-1)?.endeJeKonto || {};
+  const anfang = Object.fromEntries(alleIds.map(id => [id, eingetragen(S.jahr)[id] ?? vorjahrEnde[id] ?? 0]));
+  const verlauf = kontoVerlauf(S.buchungen, S.konten.map(k => k.id), anfang, S.jahr);
+  const wert = p => (filter ? p.stand[filter] : p.gesamt);
+  const hoch = verlauf.reduce((a, p) => (wert(p) > wert(a) ? p : a), verlauf[0]);
+  const tief = verlauf.reduce((a, p) => (wert(p) < wert(a) ? p : a), verlauf[0]);
+  const monate = monatsSummen(S.buchungen, S.kategorien, ids);
+  const ein = monate.reduce((a, m) => a + m.einnahmen, 0), aus = monate.reduce((a, m) => a + m.ausgaben, 0);
+  const kat = kategorieSummen(S.buchungen, S.kategorien, ids, Object.fromEntries(S.konten.filter(k => k.ohneKontierung).map(k => [k.id, `${k.name} (ohne Kontierung)`])));
+  const feste = S.veranstaltungen.map(v => ({ name: v.name, betrag: abrechnungVon(v).ergebnis })).filter(x => x.betrag);
+  const kontoName = id => kontoById(id)?.name || id;
+  const titelKonto = filter ? kontoName(filter) : 'Gesamt alle Konten';
+
+  const vergleich = S.statAlle ? jahresVergleich([...S.statAlle.filter(b => b.jahr !== S.jahr), ...S.buchungen], S.kategorien, ids, eingetragen) : null;
+
+  const tile = (lbl, val, sub = '') => `<div class="stat"><div class="lbl">${lbl}</div><div class="val">${val}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+  const legende = serien => serien.length < 2 ? '' : `<div class="legende">${serien.map(s => `<span><i style="background:${s.farbe}"></i>${esc(s.name)}</span>`).join('')}</div>`;
+  const linienSerien = filter
+    ? [{ name: kontoName(filter), farbe: kontoFarbe(filter), wert: p => p.stand[filter] }]
+    : [...S.konten.map(k => ({ name: k.name, farbe: kontoFarbe(k.id), wert: p => p.stand[k.id] })),
+      ...(S.konten.length > 1 ? [{ name: 'Gesamt', farbe: 'var(--text)', wert: p => p.gesamt, gesamt: true }] : [])];
+  const balkenSerien = [{ name: 'Einnahmen', farbe: 'var(--serie-1)' }, { name: 'Ausgaben', farbe: 'var(--serie-2)' }];
+  const tabelle = (kopf, zeilen) => `<details class="abgleich als-tabelle"><summary class="small">Als Tabelle</summary><div class="tablewrap"><table class="t">
+    <thead><tr>${kopf.map((k, i) => `<th class="${i ? 'r' : ''}">${esc(k)}</th>`).join('')}</tr></thead>
+    <tbody>${zeilen.map(z => `<tr>${z.map((x, i) => `<td class="${i ? 'r' : ''}">${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+  // Monatsendstände für die Tabelle
+  const monatsEnde = MONATE.map((m, i) => {
+    const grenze = `${S.jahr}-${String(i + 1).padStart(2, '0')}-31`;
+    return verlauf.filter(p => p.datum <= grenze).at(-1);
+  });
+
+  $('#view').innerHTML = `
+    <div class="card">
+      <div class="segment" id="statTabs" role="tablist">
+        ${[{ id: '', name: 'Gesamt' }, ...S.konten].map(k => `<button type="button" class="${filter === k.id ? 'aktiv' : ''}" data-stat-konto="${esc(k.id)}">${kurzName(k.name)}</button>`).join('')}
+      </div>
+      <div class="grid">
+        ${tile(`Stand ${titelKonto}`, eur(wert(verlauf.at(-1))), `Anfang ${fmt(wert(verlauf[0]))}${ids.some(id => eingetragen(S.jahr)[id] === undefined && vorjahrEnde[id] !== undefined) ? ' (aus dem Vorjahr berechnet)' : ''} · ${verlauf.length > 1 ? `letzte Buchung ${deDate(verlauf.at(-1).datum)}` : 'noch keine Buchungen'}`)}
+        ${tile('Einnahmen / Ausgaben', `<span class="plus">${fmt(ein)}</span> / <span class="minus">${fmt(-aus)}</span>`, `Überschuss ${fmt(ein - aus)} € · ohne Umbuchungen zwischen eigenen Konten`)}
+        ${tile('Höchst- und Tiefststand', `${euroRund(wert(hoch))} / ${euroRund(wert(tief))}`, `höchster am ${deDate(hoch.datum)} · tiefster am ${deDate(tief.datum)}`)}
+      </div>
+    </div>
+    <div class="card"><h2>Kontostandsverlauf ${S.jahr} – ${esc(titelKonto)}</h2>
+      ${legende(linienSerien)}
+      <div class="chart" id="chVerlauf"></div>
+      ${tabelle(['Monatsende', ...linienSerien.map(s => s.name)], monatsEnde.map((p, i) => [MONATE[i], ...linienSerien.map(s => p ? fmt(s.wert(p)) : '–')]))}
+    </div>
+    <div class="card"><h2>Einnahmen und Ausgaben je Monat ${S.jahr}</h2>
+      ${legende(balkenSerien)}
+      <div class="chart" id="chMonate"></div>
+      ${tabelle(['Monat', 'Einnahmen', 'Ausgaben', 'Überschuss'], monate.map((m, i) => [MONATE[i], fmt(m.einnahmen), fmt(m.ausgaben), money(m.einnahmen - m.ausgaben)]))}
+    </div>
+    <div class="grid stat-zwei">
+      <div class="card"><h2>Größte Einnahmen nach Kategorie</h2>${hBalken(topMitRest(kat.einnahmen), 'var(--serie-1)')}</div>
+      <div class="card"><h2>Größte Ausgaben nach Kategorie</h2>${hBalken(topMitRest(kat.ausgaben), 'var(--serie-2)')}</div>
+    </div>
+    ${feste.length ? `<div class="card"><h2>Ergebnis der Veranstaltungen ${S.jahr}</h2>${hBalken(feste, 'var(--serie-1)')}
+      <p class="muted small">Ergebnis laut Festkassa-Abrechnung (unabhängig vom gewählten Konto).</p></div>` : ''}
+    <div class="card"><h2>Jahresvergleich – ${esc(titelKonto)}</h2>
+      ${!vergleich ? '<p class="muted">Lade alle Jahre …</p>' : vergleich.length < 2 ? '<p class="muted">Für einen Vergleich braucht es Buchungen aus mindestens zwei Jahren.</p>' : `
+        ${legende(balkenSerien)}<div class="chart" id="chJahre"></div>
+        <h3>Stand am Jahresende</h3><div class="chart" id="chJahrEnde"></div>
+        ${tabelle(['Jahr', 'Anfang', 'Einnahmen', 'Ausgaben', 'Ende'], vergleich.map(j => [j.jahr, fmt(j.anfang), fmt(j.einnahmen), fmt(j.ausgaben), fmt(j.ende)]))}`}
+    </div>`;
+
+  $$('#statTabs [data-stat-konto]').forEach(b => b.addEventListener('click', () => { S.statKonto = b.dataset.statKonto; render(true); }));
+
+  // Diagramme erst zeichnen, wenn die Breite bekannt ist
+  const ende = S.jahr === Number(today().slice(0, 4)) ? today() : `${S.jahr}-12-31`;
+  linienChart($('#chVerlauf'), {
+    x0: Date.parse(`${S.jahr}-01-01`), x1: Date.parse(`${S.jahr}-12-31`), xEnde: Date.parse(ende),
+    punkte: verlauf.map(p => ({ x: Date.parse(p.datum), datum: p.datum, p })),
+    serien: linienSerien,
+  });
+  balkenChart($('#chMonate'), monate.map((m, i) => ({ label: MONATE[i], titel: `${MONATE[i]} ${S.jahr}`, werte: [m.einnahmen, m.ausgaben] })), balkenSerien);
+  if (vergleich?.length > 1) {
+    balkenChart($('#chJahre'), vergleich.map(j => ({ label: String(j.jahr), titel: String(j.jahr), werte: [j.einnahmen, j.ausgaben] })), balkenSerien);
+    balkenChart($('#chJahrEnde'), vergleich.map(j => ({ label: String(j.jahr), titel: `Stand 31.12.${j.jahr}`, werte: [j.ende] })), [{ name: 'Stand', farbe: 'var(--serie-1)' }]);
+  }
+}
+
+/** Waagrechte Balken (eine Reihe) als HTML – mit Betrag am Balken; negative Werte nach links */
+function hBalken(liste, farbe) {
+  if (!liste.length) return '<p class="muted">Keine Daten.</p>';
+  const max = Math.max(...liste.map(x => x.betrag), 0), min = Math.min(...liste.map(x => x.betrag), 0);
+  const spanne = max - min || 1, null0 = (-min / spanne) * 100;
+  return `<div class="hbalken">${liste.map(x => {
+    const w = (Math.abs(x.betrag) / spanne) * 100, links = x.betrag < 0 ? null0 - w : null0;
+    return `<div class="hb-zeile" title="${esc(x.name)}: ${fmt(x.betrag)} €"><div class="hb-name">${esc(x.name)}</div>
+      <div class="hb-spur"><div class="hb-balken${x.betrag < 0 ? ' neg' : ''}" style="left:${links.toFixed(2)}%;width:${Math.max(w, 0.4).toFixed(2)}%;background:${x.rest ? 'var(--muted)' : farbe}"></div></div>
+      <div class="hb-wert">${fmt(x.betrag)}</div></div>`;
+  }).join('')}</div>`;
+}
+
+/** Tooltip in einem Diagramm-Container anzeigen */
+function chartTip(box, html, x, y) {
+  let tip = box.querySelector('.chart-tip');
+  if (!tip) { tip = document.createElement('div'); tip.className = 'chart-tip'; box.appendChild(tip); }
+  if (!html) { tip.hidden = true; return; }
+  tip.hidden = false;
+  tip.innerHTML = html;
+  const w = tip.offsetWidth, bw = box.clientWidth;
+  tip.style.left = `${Math.min(Math.max(x - w / 2, 0), bw - w)}px`;
+  tip.style.top = `${Math.max(y - tip.offsetHeight - 10, 0)}px`;
+}
+
+/** Treppen-Liniendiagramm Kontostand (Stand ändert sich an Buchungstagen) mit Fadenkreuz und Tooltip */
+function linienChart(box, { x0, x1, xEnde, punkte, serien }) {
+  if (!box) return;
+  const W = Math.max(box.clientWidth, 280), H = W < 500 ? 220 : 280;
+  const m = { l: W < 500 ? 46 : 64, r: 12, t: 12, b: 26 };
+  const werte = punkte.flatMap(pt => serien.map(s => s.wert(pt.p)));
+  const ax = achse(Math.min(0, ...werte), Math.max(0, ...werte), W < 500 ? 4 : 5);
+  const X = t => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
+  const Y = c => m.t + (1 - (c - ax.lo) / (ax.hi - ax.lo)) * (H - m.t - m.b);
+  const kurz = c => (Math.abs(c) >= 100000000 ? `${(c / 100000000).toLocaleString('de-DE')} Mio` : Math.abs(c) >= 100000 ? `${(c / 100000).toLocaleString('de-DE')}k` : (c / 100).toLocaleString('de-DE'));
+  const pfad = s => {
+    let d = '';
+    punkte.forEach((pt, i) => {
+      const x = X(pt.x), y = Y(s.wert(pt.p));
+      d += i ? ` H${x.toFixed(1)} V${y.toFixed(1)}` : `M${x.toFixed(1)} ${y.toFixed(1)}`;
+    });
+    return d + ` H${X(Math.max(xEnde, punkte.at(-1).x)).toFixed(1)}`;
+  };
+  const monatsTicks = MONATE.map((n, i) => ({ n, x: X(Date.parse(`${new Date(x0).getUTCFullYear()}-${String(i + 1).padStart(2, '0')}-01`)) }));
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Kontostandsverlauf">
+    ${ax.ticks.map(t => `<line class="gitter${t === 0 ? ' null' : ''}" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text class="achse" x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${kurz(t)}</text>`).join('')}
+    ${monatsTicks.map((t, i) => (W < 500 && i % 2) ? '' : `<text class="achse" x="${t.x + 2}" y="${H - 8}">${t.n}</text>`).join('')}
+    ${serien.map(s => `<path d="${pfad(s)}" fill="none" stroke="${s.farbe}" stroke-width="2" ${s.gesamt ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`).join('')}
+    <line class="kreuz" y1="${m.t}" y2="${H - m.b}" visibility="hidden"/>
+    <g class="marker"></g>
+    <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="fang"/>
+  </svg>`;
+  const svg = box.querySelector('svg'), kreuz = svg.querySelector('.kreuz'), marker = svg.querySelector('.marker');
+  const zeige = ev => {
+    const r = svg.getBoundingClientRect(), px = ev.clientX - r.left;
+    const t = x0 + ((px - m.l) / (W - m.l - m.r)) * (x1 - x0);
+    if (t < x0 || t > Math.max(xEnde, punkte.at(-1).x) + 86400000) return weg();
+    const pt = [...punkte].reverse().find(p => p.x <= t) || punkte[0];
+    kreuz.setAttribute('x1', px); kreuz.setAttribute('x2', px); kreuz.setAttribute('visibility', 'visible');
+    marker.innerHTML = serien.map(s => `<circle cx="${px}" cy="${Y(s.wert(pt.p))}" r="4.5" fill="${s.farbe}" stroke="var(--card)" stroke-width="2"/>`).join('');
+    chartTip(box, `<b>${deDate(new Date(t).toISOString().slice(0, 10))}</b>${pt.datum !== new Date(t).toISOString().slice(0, 10) ? `<span class="muted"> · Stand seit ${deDate(pt.datum)}</span>` : ''}
+      ${serien.map(s => `<div><i style="background:${s.farbe}"></i>${esc(s.name)} <b>${fmt(s.wert(pt.p))}</b></div>`).join('')}`, px, m.t + 20);
+  };
+  const weg = () => { kreuz.setAttribute('visibility', 'hidden'); marker.innerHTML = ''; chartTip(box, ''); };
+  svg.addEventListener('pointermove', zeige);
+  svg.addEventListener('pointerdown', zeige);
+  svg.addEventListener('pointerleave', weg);
+}
+
+/** Gruppierte senkrechte Balken (z. B. Einnahmen/Ausgaben je Monat) mit Tooltip je Gruppe */
+function balkenChart(box, gruppen, serien) {
+  if (!box) return;
+  const W = Math.max(box.clientWidth, 280), H = W < 500 ? 200 : 240;
+  const m = { l: W < 500 ? 46 : 64, r: 8, t: 10, b: 24 };
+  const werte = gruppen.flatMap(g => g.werte);
+  const ax = achse(Math.min(0, ...werte), Math.max(0, ...werte), 4);
+  const bw = (W - m.l - m.r) / gruppen.length;
+  const Y = c => m.t + (1 - (c - ax.lo) / (ax.hi - ax.lo)) * (H - m.t - m.b);
+  const innen = Math.min(bw * 0.8, serien.length * 28), sb = (innen - (serien.length - 1) * 2) / serien.length;
+  const kurz = c => (Math.abs(c) >= 100000 ? `${(c / 100000).toLocaleString('de-DE')}k` : (c / 100).toLocaleString('de-DE'));
+  // Balken mit 4px runder Oberkante, unten am Nullpunkt bündig
+  const balken = (x, w, v, farbe) => {
+    const y0 = Y(0), y1 = Y(v), h = Math.abs(y1 - y0);
+    if (h < 0.5) return '';
+    const r = Math.min(4, w / 2, h), oben = v >= 0;
+    const ys = oben ? y1 : y1, yb = y0;
+    return oben
+      ? `<path d="M${x} ${yb} V${ys + r} Q${x} ${ys} ${x + r} ${ys} H${x + w - r} Q${x + w} ${ys} ${x + w} ${ys + r} V${yb} Z" fill="${farbe}"/>`
+      : `<path d="M${x} ${yb} V${ys - r} Q${x} ${ys} ${x + r} ${ys} H${x + w - r} Q${x + w} ${ys} ${x + w} ${ys - r} V${yb} Z" fill="${farbe}"/>`;
+  };
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(serien.map(s => s.name).join(' und '))}">
+    ${ax.ticks.map(t => `<line class="gitter${t === 0 ? ' null' : ''}" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text class="achse" x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${kurz(t)}</text>`).join('')}
+    ${gruppen.map((g, i) => {
+      const gx = m.l + i * bw + (bw - innen) / 2;
+      return `<g class="gruppe" data-i="${i}"><rect class="hl" x="${m.l + i * bw}" y="${m.t}" width="${bw}" height="${H - m.t - m.b}"/>
+        ${g.werte.map((v, j) => balken(gx + j * (sb + 2), sb, v, serien[j].farbe)).join('')}
+        ${(W < 500 && gruppen.length > 8 && i % 2) ? '' : `<text class="achse" x="${m.l + i * bw + bw / 2}" y="${H - 7}" text-anchor="middle">${esc(g.label)}</text>`}</g>`;
+    }).join('')}
+  </svg>`;
+  const svg = box.querySelector('svg');
+  const zeige = ev => {
+    const r = svg.getBoundingClientRect(), i = Math.floor((ev.clientX - r.left - m.l) / bw);
+    svg.querySelectorAll('.gruppe').forEach(el => el.classList.toggle('an', Number(el.dataset.i) === i));
+    const g = gruppen[i];
+    if (!g) return chartTip(box, '');
+    chartTip(box, `<b>${esc(g.titel)}</b>${serien.map((s, j) => `<div><i style="background:${s.farbe}"></i>${esc(s.name)} <b>${fmt(g.werte[j])}</b></div>`).join('')}
+      ${g.werte.length === 2 ? `<div class="muted">Überschuss ${fmt(g.werte[0] - g.werte[1])}</div>` : ''}`, m.l + i * bw + bw / 2, Y(Math.max(...g.werte, 0)));
+  };
+  svg.addEventListener('pointermove', zeige);
+  svg.addEventListener('pointerdown', zeige);
+  svg.addEventListener('pointerleave', () => { svg.querySelectorAll('.gruppe').forEach(el => el.classList.remove('an')); chartTip(box, ''); });
+}
+// Bei geänderter Breite (Drehen am iPad, Fenster) neu zeichnen
+window.addEventListener('resize', () => {
+  if (S.tab !== 'statistik') return;
+  clearTimeout(viewStatistik.t);
+  viewStatistik.t = setTimeout(() => render(), 200);
+});
 
 function viewProtokoll() {
   if (!S.log) {

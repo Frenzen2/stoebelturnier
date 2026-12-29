@@ -8,6 +8,7 @@ import {
   DEFAULT_KATEGORIEN, DEFAULT_REGELN, decodeText, ibanFromName, toCsv, splitBankText, suchbegriff,
   belegNummern, gemeindeAbschluss, hatVp, excelKontierung, zuordnenKontierung, postenInfo,
   istTransparentPosten, sponsorAusPosten, sponsorPosten,
+  kontoVerlauf, monatsSummen, kategorieSummen, topMitRest, jahresVergleich,
 } from '../lib.js';
 
 test('Beträge', () => {
@@ -592,4 +593,32 @@ test('Transparent-Positionen → Sponsoren: Festkassabuch zählt danach genau gl
   assert.equal(sponsoren[0].beleg, '7');
   assert.deepEqual(sponsoren[0].belege, [{ pfad: 'a.pdf' }]);
   assert.equal(sponsoren[1].buchungId, 'b1');
+});
+
+test('Statistik: Verlauf, Monate, Kategorien, Jahresvergleich', () => {
+  const kat = [{ id: 'a', nr: '100', name: 'Mitgliedsbeiträge', art: 'E' }, { id: 'b', nr: '400', name: 'Material', art: 'A' }, { id: 'u', nr: 'U', name: 'Umbuchung', art: 'U' }];
+  const bu = [
+    { id: '1', jahr: 2025, konto: 'fw', datum: '2025-01-10', betrag: 10000, kategorie: 'a' },
+    { id: '2', jahr: 2025, konto: 'fw', datum: '2025-01-10', betrag: -2500, kategorie: 'b' },
+    { id: '3', jahr: 2025, konto: 'fw', datum: '2025-03-01', betrag: -5000, kategorie: 'u' },
+    { id: '4', jahr: 2025, konto: 'sp', datum: '2025-03-01', betrag: 5000, kategorie: 'u' },
+    { id: '5', jahr: 2025, konto: 'fw', datum: '2025-03-05', betrag: -1000 },
+    { id: '6', jahr: 2026, konto: 'fw', datum: '2026-02-01', betrag: 3000, kategorie: 'a' },
+  ];
+  const v = kontoVerlauf(bu.filter(b => b.jahr === 2025), ['fw', 'sp'], { fw: 100000 }, 2025);
+  assert.deepEqual(v.map(x => [x.datum, x.stand.fw, x.stand.sp, x.gesamt]), [
+    ['2025-01-01', 100000, 0, 100000], ['2025-01-10', 107500, 0, 107500], ['2025-03-01', 102500, 5000, 107500], ['2025-03-05', 101500, 5000, 106500]]);
+  const m = monatsSummen(bu.filter(b => b.jahr === 2025), kat, ['fw', 'sp']);
+  assert.deepEqual([m[0].einnahmen, m[0].ausgaben, m[2].einnahmen, m[2].ausgaben], [10000, 2500, 0, 1000]);
+  const k = kategorieSummen(bu.filter(b => b.jahr === 2025), kat, ['fw']);
+  assert.deepEqual(k.einnahmen, [{ name: '100 Mitgliedsbeiträge', betrag: 10000 }]);
+  assert.deepEqual(k.ausgaben.map(x => x.name), ['400 Material', 'noch nicht kontiert']);
+  assert.equal(kategorieSummen(bu, kat, ['fw'], { fw: 'FW' }).ausgaben[1].name, 'FW');
+  const t = topMitRest([5, 4, 3, 2, 1].map(b => ({ name: 'x' + b, betrag: b })), 3);
+  assert.deepEqual(t.map(x => x.betrag), [5, 4, 6]);
+  assert.equal(t[2].name, 'Sonstige (3)');
+  const j = jahresVergleich(bu, kat, ['fw', 'sp'], y => (y === 2025 ? { fw: 100000 } : null));
+  assert.deepEqual(j, [
+    { jahr: 2025, anfang: 100000, einnahmen: 10000, ausgaben: 3500, ende: 106500, endeJeKonto: { fw: 101500, sp: 5000 } },
+    { jahr: 2026, anfang: 106500, einnahmen: 3000, ausgaben: 0, ende: 109500, endeJeKonto: { fw: 104500, sp: 5000 } }]);
 });
