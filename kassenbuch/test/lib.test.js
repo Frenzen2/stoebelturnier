@@ -9,6 +9,7 @@ import {
   belegNummern, gemeindeAbschluss, hatVp, excelKontierung, zuordnenKontierung, postenInfo,
   istTransparentPosten, sponsorAusPosten, sponsorPosten,
   kontoVerlauf, monatsSummen, kategorieSummen, topMitRest, jahresVergleich,
+  belegAusDateiname, belegAusText, belegVorschlaege, fehltBeleg,
 } from '../lib.js';
 
 test('Beträge', () => {
@@ -621,4 +622,32 @@ test('Statistik: Verlauf, Monate, Kategorien, Jahresvergleich', () => {
   assert.deepEqual(j, [
     { jahr: 2025, anfang: 100000, einnahmen: 10000, ausgaben: 3500, ende: 106500, endeJeKonto: { fw: 101500, sp: 5000 } },
     { jahr: 2026, anfang: 106500, einnahmen: 3000, ausgaben: 0, ende: 109500, endeJeKonto: { fw: 104500, sp: 5000 } }]);
+});
+
+test('Belege-Eingang: Dateiname, PDF-Text, Vorschläge, fehlende Belege', () => {
+  assert.deepEqual(belegAusDateiname('2026-03-05_Lagerhaus-Pichl_RE-4711_1.234,56EUR_2.pdf'),
+    { datum: '2026-03-05', partner: 'Lagerhaus Pichl', rechnungsNr: '4711', betraege: [123456], schema: true });
+  assert.deepEqual(belegAusDateiname('2026-11_Hoisn-Huette_1345,00EUR.pdf').betraege, [134500]);
+  const frei = belegAusDateiname('Rechnung 12.03.2026 Betrag 45,90.pdf');
+  assert.equal(frei.datum, '2026-03-12'); assert.deepEqual(frei.betraege, [4590]); assert.equal(frei.schema, false);
+  const t = belegAusText('Rechnung Nr. 2026-0815 Datum: 03.03.2026 Pos 1 Schläuche 120,00 Pos 2 Kupplung 1.000,00 Summe netto 1.120,00 USt 224,00 Gesamtbetrag 1.344,00 EUR');
+  assert.equal(t.datum, '2026-03-03'); assert.equal(t.betraege[0], 134400); assert.equal(t.rechnungsNr, '2026-0815');
+  const bu = [
+    { id: 'a', datum: '2026-03-10', betrag: -134400, text: 'Feuerwehrbedarf Huber GmbH Rechnung 2026-0815' },
+    { id: 'b', datum: '2026-06-10', betrag: -134400, text: 'Irgendwer' },
+    { id: 'c', datum: '2026-03-04', betrag: -4590, text: 'Billa', belege: [{ name: 'x.pdf' }] },
+  ];
+  const v = belegVorschlaege({ ...t, name: 'r.pdf' }, bu);
+  assert.equal(v[0].buchung.id, 'a'); assert.equal(v[0].sicher, true); assert.equal(v.length, 1);
+  const zwei = belegVorschlaege({ datum: '2026-04-25', betraege: [134400], name: 'q.pdf' }, bu);
+  assert.equal(zwei.length, 2); assert.equal(zwei[0].sicher, false);
+  assert.equal(belegVorschlaege({ datum: '2026-03-04', betraege: [4590], name: 'x.pdf' }, bu)[0].schonDa, true);
+  const kat = [{ id: 'm', art: 'A' }, { id: 'sp', art: 'A', ohneBeleg: true }, { id: 'u', art: 'U' }];
+  assert.equal(fehltBeleg({ betrag: -100, kategorie: 'm' }, kat), true);
+  assert.equal(fehltBeleg({ betrag: -100 }, kat), true);
+  assert.equal(fehltBeleg({ betrag: 100 }, kat), false);
+  assert.equal(fehltBeleg({ betrag: -100, kategorie: 'sp' }, kat), false);
+  assert.equal(fehltBeleg({ betrag: -100, kategorie: 'u' }, kat), false);
+  assert.equal(fehltBeleg({ betrag: -100, kategorie: 'm', ohneBeleg: true }, kat), false);
+  assert.equal(fehltBeleg({ betrag: -100, kategorie: 'm', belege: [{}] }, kat), false);
 });

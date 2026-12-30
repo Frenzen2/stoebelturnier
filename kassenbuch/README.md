@@ -51,6 +51,18 @@ Bei mehreren Konten zeigt die Übersicht unter den Kontokarten zusätzlich **„
 Mit **🌓** oben rechts wechselt die Darstellung zwischen Automatisch (wie Gerät), Hell und Dunkel (Dark Mode); die Wahl merkt sich der Browser.
 Ausdrucke und PDFs sind immer hell.
 
+**Belege-Eingang** (Buchungen → 📥 Belege-Eingang, Kassier/Admin): viele Belege (PDF oder Fotos) auf einmal auswählen,
+am iPad direkt aus dem Drive-Ordner über „Dateien“. Die App liest Datum, Betrag und Rechnungsnummer aus dem Dateinamen
+(Beleg-Schema) oder aus dem Text des PDFs und schlägt die passende Bankbuchung des Jahres vor (gleicher Betrag, nahes Datum,
+Name/Rechnungsnummer im Bank-Text). Sichere Treffer sind schon ausgewählt, der Rest wird geprüft oder von Hand gewählt.
+Beim Hochladen werden die Belege wie gewohnt nach dem Schema benannt, Fotos werden zum PDF auf dem Beleg-Formular.
+Schon angehängte Belege (gleicher Dateiname) werden erkannt.
+
+**Fehlende Belege:** Die Übersicht zeigt „Ausgaben ohne Beleg“; antippen öffnet die Buchungen mit dem Filter
+„Beleg fehlt“, dort gibt es „🖨 Liste fehlende Belege“ zum Nachfordern bzw. für die Kassaprüfung. Nicht mitgezählt werden
+Einnahmen, Umbuchungen, Kategorien mit „braucht keinen Beleg“ (Verwaltung → Kategorie, z. B. Bankspesen, Zinsen) und
+Buchungen mit dem Häkchen „kein Beleg nötig“ im Buchungsdialog.
+
 **Statistik** (nur Kassier und Admin): oben **Gesamt** oder eine einzelne Kassa wählen. Gezeigt werden Stand, Einnahmen/Ausgaben
 und Höchst-/Tiefststand, der **Kontostandsverlauf** über das Jahr (je Konto und gesamt), **Einnahmen und Ausgaben je Monat**,
 die größten Einnahmen und Ausgaben **nach Kategorie**, das **Ergebnis der Veranstaltungen** und ein **Jahresvergleich**

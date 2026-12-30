@@ -21,7 +21,8 @@ import {
   festArtVorschlag, veranstaltungImText, zahlwegName, festkassaExcel, bankAbgleich,
   sponsorPosten, sponsorZahlungen, sponsorKandidaten, fuelleVorlage, rechnungsNummer, sponsorTabelle, ueberweisungVorschlaege, aehnlich, transparentAbgleich, istTransparentPosten, sponsorAusPosten, belegDateiname, rechnungsNrAus,
   veranstaltungsAbrechnung, toCsv, kontoVerlauf, monatsSummen, kategorieSummen, topMitRest, jahresVergleich,
-} from './lib.js?v=2026-12-29';
+  belegAusDateiname, belegAusText, belegVorschlaege, fehltBeleg,
+} from './lib.js?v=2026-12-30';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -475,7 +476,15 @@ function viewUebersicht() {
       <div class="lbl">Noch zu kontieren</div>
       <div class="val">${unk.length}</div>
       <div class="sub">${unk.length ? 'Antippen zum Kontieren' : 'Alles kontiert 👍'}${lastImport ? ` · letzte Bankbuchung ${deDate(lastImport)}` : ''}</div>
-    </div></div>`;
+    </div>
+    ${(() => {
+      const fehlt = S.buchungen.filter(b => fehltBeleg(b, S.kategorien));
+      return `<div class="stat click" data-goto="buchungen-beleg">
+      <div class="lbl">Ausgaben ohne Beleg</div>
+      <div class="val">${fehlt.length}</div>
+      <div class="sub">${fehlt.length ? `zusammen ${fmt(-fehlt.reduce((a, b) => a + b.betrag, 0))} € · antippen für die Liste` : 'Alle Belege da 👍'}</div>
+    </div>`;
+    })()}</div>`;
   if (S.konten.length > 1) {
     const g = r.gesamt;
     html += `<div class="stat gesamt">
@@ -500,6 +509,7 @@ function viewUebersicht() {
   $('#view').innerHTML = html;
   $('#initKonten')?.addEventListener('click', initKonten);
   $$('#view [data-konto]').forEach(el => el.addEventListener('click', () => { S.filter = { ...S.filter, konto: el.dataset.konto, kat: '' }; goTab('buchungen'); }));
+  $('#view [data-goto="buchungen-beleg"]')?.addEventListener('click', () => { S.filter = { konto: '', kat: '', ver: '', q: '', richtung: '', beleg: 'fehlt' }; S.filterOffen = true; goTab('buchungen'); });
   $('#view [data-goto="buchungen-unk"]').addEventListener('click', () => { S.filter = { konto: '', kat: '__none', ver: '', q: '', richtung: '' }; goTab('buchungen'); });
   $$('#view [data-ver]').forEach(el => el.addEventListener('click', () => { S.festSel = el.dataset.ver; goTab('festkassa'); }));
 }
@@ -532,6 +542,7 @@ function gefiltert(verweise) {
     if (f.ver && f.ver !== '__any' && !ps.some(p => p.veranstaltung === f.ver) && !vw.some(x => x.v.id === f.ver)) return false;
     if (f.beleg === 'mit' && !b.belege?.length) return false;
     if (f.beleg === 'ohne' && b.belege?.length) return false;
+    if (f.beleg === 'fehlt' && !fehltBeleg(b, S.kategorien)) return false;
     if (q && !norm(`${b.text} ${b.notiz || ''} ${b.beleg || ''} ${fmt(b.betrag)} ${deDate(b.datum)}`).includes(q)) return false;
     return true;
   });
@@ -557,7 +568,7 @@ function viewBuchungen() {
   const edit = canBook() && !locked();
   const sel = [...S.sel].filter(id => list.some(b => b.id === id));
   const aktiv = [f.kat && (f.kat === '__none' ? 'unkontiert' : katById(f.kat)?.name), f.ver && (f.ver === '__any' ? 'mit Fest' : verById(f.ver)?.name),
-    f.richtung && (f.richtung === '+' ? 'Einnahmen' : 'Ausgaben'), f.beleg && (f.beleg === 'ohne' ? 'ohne Beleg' : 'mit Beleg'), f.q && `„${f.q}“`].filter(Boolean);
+    f.richtung && (f.richtung === '+' ? 'Einnahmen' : 'Ausgaben'), f.beleg && ({ ohne: 'ohne Beleg', mit: 'mit Beleg', fehlt: 'Beleg fehlt' })[f.beleg], f.q && `„${f.q}“`].filter(Boolean);
   const filterOffen = S.filterOffen ?? window.innerWidth > 700;
   $('#view').innerHTML = `
     <div class="card">
@@ -573,12 +584,14 @@ function viewBuchungen() {
           ${S.kategorien.filter(k => !f.konto || !k.konto || k.konto === f.konto).map(k => `<option value="${esc(k.id)}" ${k.id === f.kat ? 'selected' : ''}>${esc(k.nr ? k.nr + ' ' : '')}${esc(k.name)}</option>`).join('')}</select></label>
         <label>Veranstaltung<select id="fVer"><option value="">alle</option><option value="__any" ${f.ver === '__any' ? 'selected' : ''}>nur mit Veranstaltung</option>
           ${S.veranstaltungen.map(v => `<option value="${esc(v.id)}" ${v.id === f.ver ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
-        <label>Beleg<select id="fBeleg"><option value="">alle</option><option value="ohne" ${f.beleg === 'ohne' ? 'selected' : ''}>📎 ohne Beleg</option><option value="mit" ${f.beleg === 'mit' ? 'selected' : ''}>📎 mit Beleg</option></select></label>
+        <label>Beleg<select id="fBeleg"><option value="">alle</option><option value="fehlt" ${f.beleg === 'fehlt' ? 'selected' : ''}>⚠ Beleg fehlt (Ausgaben)</option><option value="ohne" ${f.beleg === 'ohne' ? 'selected' : ''}>📎 ohne Beleg</option><option value="mit" ${f.beleg === 'mit' ? 'selected' : ''}>📎 mit Beleg</option></select></label>
         <label>Richtung<select id="fRicht"><option value="">alle</option><option value="+" ${f.richtung === '+' ? 'selected' : ''}>Einnahmen</option><option value="-" ${f.richtung === '-' ? 'selected' : ''}>Ausgaben</option></select></label>
         <label class="grow">Suche<input id="fQ" value="${esc(f.q)}" placeholder="Text, Betrag, Beleg …"></label>
       </div></details>
       <div class="toolbar">
+        ${edit ? `<button class="btn primary" id="belegEingang" title="Viele Belege auf einmal hochladen – die App ordnet sie den Buchungen zu">📥 Belege-Eingang</button>` : ''}
         ${edit ? `<button class="btn" id="applyRules" title="Regeln aus der Verwaltung auf alle unkontierten Buchungen anwenden">⚙ Regeln anwenden</button>` : ''}
+        ${f.beleg === 'fehlt' ? `<button class="btn" id="printFehlt">🖨 Liste fehlende Belege</button>` : ''}
         <button class="btn" id="exportBuch">⬇ CSV</button>
         <button class="btn" id="printKassabuch" title="Kassabuch des gewählten Kontos mit Belegnummern und laufendem Saldo">🖨 Kassabuch</button>
         <span class="spacer" style="flex:1"></span>
@@ -630,6 +643,8 @@ function viewBuchungen() {
     viewBuchungen.t = setTimeout(() => { S.dirty = false; render(true); }, 250);
   });
   $('#applyRules')?.addEventListener('click', regelnAnwenden);
+  $('#belegEingang')?.addEventListener('click', belegEingang);
+  $('#printFehlt')?.addEventListener('click', () => druckFehlendeBelege(list));
   $('#exportBuch').addEventListener('click', () => exportBuchungen(list));
   $('#printKassabuch').addEventListener('click', () => {
     if (!f.konto) { toast('Bitte zuerst oben ein Konto wählen.', true); return; }
@@ -863,6 +878,41 @@ async function belegOeffnen(x) {
  * Belegbereich in einem Dialog. opts: { basis, liste, edit, speichern?: async liste => … }
  * Ohne speichern (neues Dokument) werden Dateien beim Abbrechen wieder gelöscht.
  */
+/**
+ * Eine Datei als Beleg hochladen: prüfen, verkleinern, Foto → PDF (opts.alsPdf, opts.formular), nach dem Schema benennen
+ * (opts.dateiname(), opts.nr für _2, _3 …) und unter opts.basis speichern. Liefert den Eintrag für die Liste belege oder null.
+ */
+async function belegHochladen(orig, opts) {
+  const status = opts.status || (() => {});
+  if (orig.size > (orig.type === 'application/pdf' ? PDF_MAX_ORIGINAL : MAX_BELEG)) { toast(`${orig.name}: zu groß (höchstens 15 MB, gescannte PDFs bis 40 MB).`, true); return null; }
+  if (!/^application\/pdf$|^image\//.test(orig.type)) { toast(`${orig.name}: nur PDF oder Bilder.`, true); return null; }
+  status('Lade hoch …');
+  let f = await verkleinern(orig, status);
+  // Fotos von Belegen als PDF speichern (Sponsor-Fotos bleiben Bilder)
+  if (opts.alsPdf && /^image\//.test(f.type)) {
+    status('Foto wird zu PDF …');
+    try { f = await bildAlsPdf(f, opts.formular ? opts.formular() : {}); } catch (e) { console.warn('Foto nicht als PDF gespeichert', e); }
+  }
+  status('Lade hoch …');
+  if (f.size > MAX_BELEG) { toast(`${orig.name}: auch verkleinert noch größer als 15 MB.`, true); return null; }
+  if (f !== orig && f.size < orig.size) toast(`${orig.name}: ${(orig.size / 1048576).toFixed(1).replace('.', ',')} MB → ${(f.size / 1048576).toFixed(1).replace('.', ',')} MB`);
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // sprechender Name nach dem Beleg-Schema (Datum_Partner_RE-Nr_Betrag), bei mehreren Belegen _2, _3 …
+  if (opts.dateiname) {
+    const ext = (f.name.match(/\.(\w{2,5})$/) || [, f.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
+    const nr = opts.nr || 1;
+    f = new File([f], `${opts.dateiname()}${nr > 1 ? '_' + nr : ''}.${ext}`, { type: f.type });
+  }
+  const pfad = `${opts.basis}/${id}-${dateiName(f.name)}`;
+  await uploadBytes(sRef(storage, pfad), f, {
+    contentType: f.type || 'application/pdf',
+    // beim Öffnen/Speichern den ursprünglichen Dateinamen verwenden
+    contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(f.name.slice(0, 120))}`,
+  });
+  logTo(null, 'beleg', `Hochgeladen: ${f.name}${f.name !== orig.name ? ` (Original: ${orig.name})` : ''} · ${groesse(f.size)} · ${opts.basis.split('/').slice(1).join('/')}`);
+  return { id, name: f.name.slice(0, 120), pfad, typ: f.type || 'application/pdf', groesse: f.size, am: Date.now(), von: S.uid, original: orig.name.slice(0, 120) };
+}
+
 function belegeBox(sel, opts) {
   let liste = [...(opts.liste || [])];
   const neu = [];
@@ -893,36 +943,12 @@ function belegeBox(sel, opts) {
       const files = [...inp.files];
       const status = box.querySelector('[data-bs]');
       for (const [n, orig] of files.entries()) {
-        if (orig.size > (orig.type === 'application/pdf' ? PDF_MAX_ORIGINAL : MAX_BELEG)) { toast(`${orig.name}: zu groß (höchstens 15 MB, gescannte PDFs bis 40 MB).`, true); continue; }
-        if (!/^application\/pdf$|^image\//.test(orig.type)) { toast(`${orig.name}: nur PDF oder Bilder.`, true); continue; }
-        status.textContent = `Lade hoch … (${n + 1}/${files.length})`;
         try {
-          let f = await verkleinern(orig, t => { status.textContent = `${t} (${n + 1}/${files.length})`; });
-          // Fotos von Belegen als PDF speichern (Sponsor-Fotos bleiben Bilder)
-          if (opts.alsPdf && /^image\//.test(f.type)) {
-            status.textContent = `Foto wird zu PDF … (${n + 1}/${files.length})`;
-            try { f = await bildAlsPdf(f, opts.formular ? opts.formular() : {}); } catch (e) { console.warn('Foto nicht als PDF gespeichert', e); }
-          }
-          status.textContent = `Lade hoch … (${n + 1}/${files.length})`;
-          if (f.size > MAX_BELEG) { toast(`${orig.name}: auch verkleinert noch größer als 15 MB.`, true); continue; }
-          if (f !== orig && f.size < orig.size) toast(`${orig.name}: ${(orig.size / 1048576).toFixed(1).replace('.', ',')} MB → ${(f.size / 1048576).toFixed(1).replace('.', ',')} MB`);
-          const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-          // sprechender Name nach dem Beleg-Schema (Datum_Partner_RE-Nr_Betrag), bei mehreren Belegen _2, _3 …
-          if (opts.dateiname) {
-            const ext = (f.name.match(/\.(\w{2,5})$/) || [, f.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
-            const basisName = opts.dateiname(), nr = liste.length + 1;
-            f = new File([f], `${basisName}${nr > 1 ? '_' + nr : ''}.${ext}`, { type: f.type });
-          }
-          const pfad = `${opts.basis}/${id}-${dateiName(f.name)}`;
-          await uploadBytes(sRef(storage, pfad), f, {
-            contentType: f.type || 'application/pdf',
-            // beim Öffnen/Speichern den ursprünglichen Dateinamen verwenden
-            contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(f.name.slice(0, 120))}`,
-          });
-          liste.push({ id, name: f.name.slice(0, 120), pfad, typ: f.type || 'application/pdf', groesse: f.size, am: Date.now(), von: S.uid });
-          neu.push(pfad);
+          const x = await belegHochladen(orig, { ...opts, nr: liste.length + 1, status: t => { status.textContent = `${t} (${n + 1}/${files.length})`; } });
+          if (!x) continue;
+          liste.push(x);
+          neu.push(x.pfad);
           if (opts.speichern) await opts.speichern(liste);
-          logTo(null, 'beleg', `Hochgeladen: ${f.name}${f.name !== orig.name ? ` (Original: ${orig.name})` : ''} · ${groesse(f.size)} · ${opts.basis.split('/').slice(1).join('/')}`);
         } catch (e) { fail(e); }
       }
       status.textContent = '';
@@ -1042,6 +1068,7 @@ function buchungDialog(b) {
       <label>Notiz<input id="bNotiz" value="${esc(b.notiz || '')}" maxlength="1000" ${ro}></label>
     </div>
     <div id="bBelege"></div>
+    ${b.betrag < 0 ? `<label class="check" style="margin-top:8px"><input type="checkbox" id="bOhneBeleg" ${b.ohneBeleg ? 'checked' : ''} ${ro}> kein Beleg nötig (z. B. Bankspesen, Dauerauftrag ohne Rechnung)</label>` : ''}
     ${edit && imported && !ohneKont ? `<label class="check" style="margin-top:12px"><input type="checkbox" id="bRegel"> Für künftige Importe merken, wenn der Text enthält:</label>
       <input id="bRegelText" style="width:100%;margin-top:4px" value="${esc(suchbegriff(b.text))}">` : ''}
     ${b.geaendertVon ? `<p class="muted small">Zuletzt geändert von ${esc(userName(b.geaendertVon))}</p>` : ''}`;
@@ -1079,6 +1106,7 @@ function buchungDialog(b) {
       data.beleg = $('#bBeleg').value.trim();
       data.notiz = $('#bNotiz').value.trim();
       data.belege = belegeUi.liste();
+      if ($('#bOhneBeleg')) data.ohneBeleg = $('#bOhneBeleg').checked;
       if (splits.length) {
         readSplits();
         const clean = splits.filter(s => s.betrag);
@@ -3306,6 +3334,7 @@ function katDialog(k) {
       <label>Ausgänge als V-P<input id="cVpA" value="${esc(k?.vpA || '')}" maxlength="10" placeholder="z. B. 729"></label>
     </div>
     <p class="muted small">„V-P“ für Einnahme-/Ausgabe-Kategorien der Feuerwehrkassa (meist gleich der Nr.). Für Festkassa/Umbuchung getrennt nach Eingang und Ausgang. Leer = nicht im Gemeinde-Abschluss.</p>
+    <label class="check" style="margin-top:10px"><input type="checkbox" id="cOhneBeleg" ${k?.ohneBeleg ? 'checked' : ''}> braucht keinen Beleg (z. B. Bankspesen, Zinsen) – zählt nicht bei „Ausgaben ohne Beleg“</label>
     ${!neu ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="cInaktiv" ${k.inaktiv ? 'checked' : ''}> inaktiv (wird bei neuen Buchungen nicht mehr angeboten)</label>` : ''}`, {
     extra: !neu ? [{
       label: 'Löschen', cls: 'danger', onClick: async () => {
@@ -3316,7 +3345,7 @@ function katDialog(k) {
     }] : [],
     onOk: async () => {
       const data = { nr: $('#cNr').value.trim(), name: $('#cName').value.trim(), art: $('#cArt').value, konto: $('#cKonto').value,
-        vp: $('#cVp').value.trim(), vpE: $('#cVpE').value.trim(), vpA: $('#cVpA').value.trim() };
+        vp: $('#cVp').value.trim(), vpE: $('#cVpE').value.trim(), vpA: $('#cVpA').value.trim(), ohneBeleg: $('#cOhneBeleg').checked };
       if (!data.name) { toast('Name fehlt.', true); return false; }
       let list;
       if (neu) list = [...S.kategorien, { id: 'k_' + Date.now().toString(36), ...data }];
@@ -3362,6 +3391,148 @@ function regelDialog(idx) {
 }
 
 // ── Protokoll ────────────────────────────────────────────────────────────────
+
+// ── Belege-Eingang und fehlende Belege ───────────────────────────────────────
+
+/** Speicherort, Dateiname und Beleg-Formular für Belege einer Bankbuchung (wie im Buchungsdialog) */
+function belegZiel(b) {
+  const fest = verById(b.veranstaltung), kat = katById(b.kategorie);
+  return {
+    basis: `belege/${b.jahr || S.jahr}/buchung/${b.id}`, alsPdf: true,
+    dateiname: () => {
+      const { partner, zweck } = splitBankText(b.text || '');
+      return belegDateiname({ datum: b.datum, partner: partner || zweck, zusatz: fest ? fest.name.replace(/\s*\d{4}$/, '') : '', betrag: b.betrag, rechnungsNr: rechnungsNrAus(b.text) });
+    },
+    formular: () => ({ kassa: kontoById(b.konto)?.name || '', datum: b.datum, betrag: b.betrag,
+      beschreibung: [kurzBank(b.text), kat ? `Kontierung: ${kat.nr ? kat.nr + ' ' : ''}${kat.name}` : '', fest ? `Fest: ${fest.name}` : ''].filter(Boolean).join('\n') }),
+  };
+}
+
+/** Text der ersten Seiten eines PDFs (für Datum/Betrag), leer bei Scans ohne Text */
+async function pdfText(file, seiten = 2) {
+  await ladeSkript(PDFJS);
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  try {
+    let t = '';
+    for (let i = 1; i <= Math.min(pdf.numPages, seiten); i++) t += ' ' + (await (await pdf.getPage(i)).getTextContent()).items.map(x => x.str).join(' ');
+    return t;
+  } finally { pdf.destroy(); }
+}
+
+/**
+ * Viele Belege auf einmal: Datum/Betrag/Rechnungsnummer aus Dateiname (Beleg-Schema) oder PDF-Text erkennen,
+ * passende Bankbuchung vorschlagen (sichere Treffer vorausgewählt), dann alle gewählten hochladen und anhängen.
+ */
+function belegEingang() {
+  const E = [];   // { file, info, vorschlaege, wahl, status, url }
+  const kandidatenText = b => `${deDate(b.datum)} · ${fmt(b.betrag)} · ${kontoKz(b.konto)} · ${kurzBank(b.text).slice(0, 45)}${b.belege?.length ? ' · 📎' + b.belege.length : ''}`;
+  const zeichne = () => {
+    const fehlend = S.buchungen.filter(b => fehltBeleg(b, S.kategorien));
+    const offen = E.filter(x => x.wahl && x.status !== 'fertig').length;
+    $('#eListe').innerHTML = !E.length ? '' : `
+      <div class="toolbar" style="margin:10px 0 4px"><span class="muted small">${E.length} Dateien · ${E.filter(x => x.sicher).length} sicher erkannt · ${offen} zum Hochladen gewählt · ${E.filter(x => x.status === 'fertig').length} erledigt</span></div>
+      <div class="tablewrap"><table class="t karten eingang"><thead><tr><th>Beleg</th><th>erkannt</th><th>Buchung</th><th></th></tr></thead><tbody>
+      ${E.map((x, i) => {
+        const vs = x.vorschlaege || [], ids = new Set(vs.map(v => v.buchung.id));
+        const rest = fehlend.filter(b => !ids.has(b.id))
+          .sort((a, b) => (x.info?.datum ? Math.abs(Date.parse(a.datum) - Date.parse(x.info.datum)) - Math.abs(Date.parse(b.datum) - Date.parse(x.info.datum)) : 0)).slice(0, 60);
+        const status = x.status === 'fertig' ? '<span class="chip ok">✅ angehängt</span>'
+          : x.status === 'laeuft' ? '<span class="chip">⏳ lädt …</span>'
+          : x.status === 'fehler' ? '<span class="chip warn">✕ Fehler</span>'
+          : x.status === 'lesen' ? '<span class="chip">🔎 liest …</span>'
+          : x.schonDa ? '<span class="chip">schon angehängt</span>'
+          : x.wahl ? (x.sicher && x.wahl === vs[0]?.buchung.id ? '<span class="chip ok">✓ sicher</span>' : '<span class="chip warn">gewählt – bitte prüfen</span>')
+          : '<span class="chip warn">⚠ zuordnen</span>';
+        return `<tr><td class="k-b small"><a href="${x.url}" target="_blank" rel="noopener">📎 ${esc(x.file.name)}</a></td>
+          <td class="k-zeile small">${x.info ? `${!x.info.datum ? 'kein Datum' : x.info.datum.length === 7 ? `${x.info.datum.slice(5)}/${x.info.datum.slice(0, 4)}` : deDate(x.info.datum)} · ${x.info.betraege?.length ? x.info.betraege.slice(0, 3).map(fmt).join(' / ') + ' €' : 'kein Betrag'}${x.info.rechnungsNr ? ' · RE ' + esc(x.info.rechnungsNr) : ''}` : ''}</td>
+          <td class="k-voll"><select data-ew="${i}" ${x.status === 'fertig' || x.status === 'laeuft' || x.status === 'lesen' ? 'disabled' : ''} style="width:100%">
+            <option value="">– nicht zuordnen –</option>
+            ${vs.length ? `<optgroup label="Vorschläge (gleicher Betrag)">${vs.slice(0, 6).map(v => `<option value="${esc(v.buchung.id)}" ${x.wahl === v.buchung.id ? 'selected' : ''}>${esc(kandidatenText(v.buchung))}</option>`).join('')}</optgroup>` : ''}
+            ${rest.length ? `<optgroup label="Andere Ausgaben ohne Beleg">${rest.map(b => `<option value="${esc(b.id)}" ${x.wahl === b.id ? 'selected' : ''}>${esc(kandidatenText(b))}</option>`).join('')}</optgroup>` : ''}
+          </select></td>
+          <td class="k-zeile">${status}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+    $$('#eListe [data-ew]').forEach(sel => sel.addEventListener('change', () => { E[+sel.dataset.ew].wahl = sel.value; zeichne(); }));
+    const ok = $('#dlgForm button[type=submit]');
+    if (ok) ok.textContent = offen ? `${offen} Beleg${offen > 1 ? 'e' : ''} zuordnen und hochladen` : 'Zuordnen und hochladen';
+  };
+
+  modal('📥 Belege-Eingang', `
+    <p class="muted small">Viele Belege (PDF oder Fotos) auf einmal auswählen – am iPad direkt aus dem Drive-Ordner über „Dateien“.
+      Die App liest Datum, Betrag und Rechnungsnummer aus dem Dateinamen (Beleg-Schema) bzw. aus dem PDF und schlägt die passende
+      Bankbuchung ${S.jahr} vor. <b>Sichere Treffer sind schon ausgewählt</b> – alles andere bitte prüfen oder selbst wählen.</p>
+    <label class="btn upl">📄 Belege auswählen<input type="file" id="eDateien" accept="application/pdf,image/*" multiple style="display:none"></label>
+    <span class="small muted" id="eStatus"></span>
+    <div id="eListe"></div>`, {
+    wide: true, cancel: 'Schließen', ok: 'Zuordnen und hochladen',
+    onOk: async () => {
+      const todo = E.filter(x => x.wahl && x.status !== 'fertig');
+      if (!todo.length) { toast('Keine Belege zum Zuordnen gewählt.', true); return false; }
+      const listen = new Map();   // Buchung → aktuelle Belegliste (mehrere Belege zur selben Buchung)
+      let ok = 0;
+      for (const x of todo) {
+        const b = S.buchungen.find(y => y.id === x.wahl);
+        if (!b) { x.status = 'fehler'; continue; }
+        x.status = 'laeuft'; zeichne();
+        try {
+          const liste = listen.get(b.id) || [...(b.belege || [])];
+          const neu = await belegHochladen(x.file, { ...belegZiel(b), nr: liste.length + 1, status: t => { $('#eStatus').textContent = `${x.file.name}: ${t}`; } });
+          if (!neu) { x.status = 'fehler'; continue; }
+          liste.push(neu); listen.set(b.id, liste);
+          await updateDoc(doc(db, 'buchungen', b.id), { belege: liste });
+          x.status = 'fertig'; ok++;
+        } catch (e) { x.status = 'fehler'; fail(e); }
+        zeichne();
+      }
+      $('#eStatus').textContent = '';
+      logTo(null, 'beleg', `Belege-Eingang: ${ok} von ${todo.length} Belegen zugeordnet`);
+      toast(`${ok} Beleg${ok === 1 ? '' : 'e'} angehängt.`);
+      zeichne();
+      return false;   // offen lassen: Rest kann noch zugeordnet werden
+    },
+  });
+  $('#dlg').addEventListener('close', () => E.forEach(x => URL.revokeObjectURL(x.url)), { once: true });
+  $('#eDateien').addEventListener('change', async ev => {
+    const neu = [...ev.target.files].map(file => ({ file, url: URL.createObjectURL(file), status: 'lesen' }));
+    ev.target.value = '';
+    E.push(...neu); zeichne();
+    const vergeben = new Set(E.filter(x => x.wahl).map(x => x.wahl));
+    for (const [n, x] of neu.entries()) {
+      $('#eStatus').textContent = `Lese ${n + 1}/${neu.length} …`;
+      let info = belegAusDateiname(x.file.name);
+      if ((!info.schema || !info.betraege.length) && x.file.type === 'application/pdf') {
+        try {
+          const t = belegAusText(await pdfText(x.file));
+          info = { ...info, datum: info.datum || t.datum, betraege: info.betraege.length ? info.betraege : t.betraege, rechnungsNr: info.rechnungsNr || t.rechnungsNr };
+        } catch (e) { console.warn('PDF nicht lesbar', x.file.name, e); }
+      }
+      x.info = info;
+      x.vorschlaege = belegVorschlaege({ ...info, name: x.file.name }, S.buchungen);
+      const top = x.vorschlaege[0];
+      x.schonDa = !!top?.schonDa;
+      if (x.schonDa) x.vorschlaege = [];
+      // sicherer Treffer – aber nicht zweimal dieselbe Buchung automatisch wählen
+      x.sicher = !!top?.sicher && !vergeben.has(top.buchung.id);
+      if (x.sicher) { x.wahl = top.buchung.id; vergeben.add(x.wahl); }
+      x.status = '';
+      zeichne();
+    }
+    $('#eStatus').textContent = '';
+  });
+}
+
+/** Druckliste der Ausgaben, für die noch ein Beleg fehlt (zum Nachfordern / für die Kassaprüfung) */
+function druckFehlendeBelege(list) {
+  const fehlt = [...list].filter(b => fehltBeleg(b, S.kategorien)).sort(chronoSort);
+  const summe = fehlt.reduce((a, b) => a + b.betrag, 0);
+  printOut(`<h1>Fehlende Belege ${S.jahr}</h1>
+    <p class="meta">Freiwillige Feuerwehr ${esc(S.allgemein.ffName)} · Stand ${deDate(today())} · ${fehlt.length} Ausgaben, zusammen ${fmt(summe)} €</p>
+    <table><thead><tr><th>Nr.</th><th>Datum</th><th>Konto</th><th>Empfänger / Zweck</th><th>Kategorie</th><th style="text-align:right">Betrag</th><th>erledigt</th></tr></thead><tbody>
+    ${fehlt.map(b => `<tr><td>${S.belegNr.get(b.id) || ''}</td><td>${deDate(b.datum)}</td><td>${esc(kontoById(b.konto)?.name || '')}</td>
+      <td>${esc(kurzBank(b.text))}</td><td>${esc(parts(b).length > 1 ? 'aufgeteilt' : katById(b.kategorie) ? `${katById(b.kategorie).nr || ''} ${katById(b.kategorie).name}`.trim() : kontoById(b.konto)?.ohneKontierung ? '' : 'unkontiert')}</td><td style="text-align:right;white-space:nowrap">${fmt(b.betrag)}</td><td>☐</td></tr>`).join('')}
+    <tr class="sum"><td colspan="5">Summe</td><td style="text-align:right">${fmt(summe)}</td><td></td></tr></tbody></table>`);
+}
 
 // ── Statistik (Kassier und Admin) ────────────────────────────────────────────
 
