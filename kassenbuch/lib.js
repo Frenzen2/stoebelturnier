@@ -1391,3 +1391,82 @@ export function jahresVergleich(buchungen, kategorien, kontoIds, anfangJahr) {
   }
   return out;
 }
+
+// ── Belege-Eingang und fehlende Belege ───────────────────────────────────────
+
+const centAus = s => Math.round(Number(String(s).replace(/\./g, '').replace(',', '.')) * 100);
+
+/**
+ * Datum, Betrag, Rechnungsnummer und Partner aus einem Dateinamen – vor allem nach dem Beleg-Schema
+ * „JJJJ-MM-TT_Partner-Kurz[_RE-Nr]_12,34EUR[_2|_DOPPELT].pdf“, sonst so gut es geht (Datum/Betrag irgendwo im Namen).
+ */
+export function belegAusDateiname(name) {
+  const basis = String(name || '').replace(/\.[a-z0-9]{2,5}$/i, '');
+  const m = basis.match(/^(\d{4}-\d{2}(?:-\d{2})?)_(.+?)(?:_RE-([A-Za-z0-9-]+))?_(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})EUR(?:_(?:\d+|DOPPELT))?$/i);
+  if (m) return { datum: m[1], partner: m[2].replace(/-/g, ' '), rechnungsNr: m[3] || '', betraege: [centAus(m[4])], schema: true };
+  const iso = basis.match(/(20\d{2})-(\d{2})-(\d{2})/), de = basis.match(/\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b/);
+  const datum = iso ? iso[0] : de ? `${de[3]}-${de[2].padStart(2, '0')}-${de[1].padStart(2, '0')}` : '';
+  const betraege = [...basis.matchAll(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})(?![\d])/g)].map(x => centAus(x[1])).filter(c => c > 0);
+  return { datum, partner: '', rechnungsNr: rechnungsNrAus(basis), betraege, schema: false };
+}
+
+/**
+ * Datum und Beträge aus dem Text eines PDF-Belegs. Beträge nach „Summe/Gesamt/zu zahlen …“ kommen zuerst,
+ * danach der größte Betrag. Datum: das erste Datum im Text (Rechnungsdatum steht meist oben).
+ */
+export function belegAusText(text) {
+  const t = String(text || '').replace(/\s+/g, ' ');
+  const BETRAG = /(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})(?![\d,])/g;
+  const alle = [...t.matchAll(BETRAG)].map(x => ({ c: centAus(x[1]), i: x.index })).filter(x => x.c > 0);
+  const wichtig = [];
+  for (const k of t.matchAll(/(gesamtbetrag|rechnungsbetrag|endbetrag|zahlbetrag|zu zahlen|summe|gesamt|total|betrag)/gi)) {
+    const nach = alle.find(x => x.i > k.index && x.i - k.index < 60);
+    if (nach) wichtig.push(nach.c);
+  }
+  const groesste = [...alle].sort((a, b) => b.c - a.c).map(x => x.c);
+  const betraege = [...new Set([...wichtig.reverse(), ...groesste])].slice(0, 6);
+  const d = t.match(/\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b/) || null;
+  const datum = d ? `${d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : (t.match(/\b20\d{2}-\d{2}-\d{2}\b/) || [''])[0];
+  return { datum, betraege, rechnungsNr: rechnungsNrAus(t) };
+}
+
+
+/**
+ * Passende Bankbuchungen zu einem erkannten Beleg { datum, betraege, partner, rechnungsNr, name }.
+ * Bewertung: gleicher Betrag (Pflicht), Nähe des Datums, Name, Rechnungsnummer im Bank-Text; Buchungen,
+ * die schon einen Beleg haben, kommen nach hinten. sicher: eindeutig bester Treffer.
+ */
+export function belegVorschlaege(info, buchungen, { maxTage = 60 } = {}) {
+  const betraege = new Set(info.betraege || []);
+  const out = [];
+  for (const b of buchungen) {
+    const abs = Math.abs(b.betrag);
+    if (!betraege.has(abs)) continue;
+    if ((b.belege || []).some(x => x.name === info.name || x.original === info.name)) return [{ buchung: b, score: 999, sicher: false, schonDa: true }];
+    const tage = info.datum && b.datum ? tageZwischen(info.datum.length === 7 ? info.datum + '-15' : info.datum, b.datum) : 30;
+    if (tage > maxTage) continue;
+    const { partner } = splitBankText(b.text || '');
+    const name = info.partner ? aehnlich(info.partner, partner || b.text || '') : 0;
+    const re = info.rechnungsNr && String(b.text || '').replace(/\s/g, '').toLowerCase().includes(info.rechnungsNr.replace(/\s/g, '').toLowerCase()) ? 1 : 0;
+    const ersterBetrag = (info.betraege || [])[0] === abs ? 1 : 0;
+    const score = 40 - Math.min(tage, 40) + name * 15 + re * 40 + ersterBetrag * 10 + (b.betrag < 0 ? 5 : 0) - ((b.belege || []).length ? 25 : 0);
+    out.push({ buchung: b, score, tage, name, re, hatBeleg: (b.belege || []).length > 0 });
+  }
+  out.sort((a, b) => b.score - a.score || a.tage - b.tage);
+  if (out[0]) {
+    const [a, b] = out;
+    a.sicher = !a.hatBeleg && (a.re || a.name || a.tage <= 10) && (!b || a.score - b.score >= 15);
+  }
+  return out;
+}
+
+/**
+ * Braucht die Bankbuchung noch einen Beleg? Nur Ausgaben; nicht nötig bei Umbuchungen, Kategorien mit
+ * „ohne Beleg“ und Buchungen, die als „kein Beleg nötig“ markiert sind.
+ */
+export function fehltBeleg(b, kategorien) {
+  if (b.betrag >= 0 || (b.belege || []).length || b.ohneBeleg) return false;
+  const byId = Object.fromEntries(kategorien.map(k => [k.id, k]));
+  const ps = parts(b).filter(p => p.betrag < 0);
+  return ps.some(p => { const k = byId[p.kategorie]; return !(k && (k.art === 'U' || k.ohneBeleg)); });
+}

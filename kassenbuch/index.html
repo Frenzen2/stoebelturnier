@@ -224,6 +224,11 @@ table.protokoll td:last-child { white-space: pre-line; }
 .stat.gesamt { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .stat.gesamt .val { font-size: 1.35rem; }
 .jahrwahl .btn:disabled { opacity: .35; }
+/* Belege-Eingang */
+table.eingang td { vertical-align: middle; }
+table.eingang td:first-child { max-width: 260px; word-break: break-all; }
+table.eingang select { min-width: 260px; max-width: 100%; }
+@media (max-width: 700px) { table.eingang select { min-width: 0; } }
 /* Statistik */
 .chart { position: relative; margin: 4px 0 6px; touch-action: pan-y; }
 .chart svg { display: block; overflow: visible; }
@@ -380,6 +385,6 @@ details.als-tabelle { margin-top: 6px; }
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
-<script type="module" src="app.js?v=2026-12-29"></script>
+<script type="module" src="app.js?v=2026-12-30"></script>
 </body>
 </html>
